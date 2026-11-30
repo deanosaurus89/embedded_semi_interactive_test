@@ -36,26 +36,41 @@ const LEGACY_KEY = "milkyway-merkmale-layout-v1";
 const FILTER_KEY = "milkyway-merkmale-filter-v1";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+const TOOL_LABEL = {
+  point: "Point",
+  Linie: "Line",
+  Kreis: "Circle",
+  Ebene: "Plane",
+  Kugel: "Sphere",
+  Zylinder: "Cylinder",
+  Kegel: "Cone",
+  Langloch: "Slot",
+};
+
+function toolLabel(tool) {
+  return TOOL_LABEL[tool] || tool || "Feature";
+}
+
 const UI = {
-  loading: "Modell wird geladen …",
-  modelError: "Das Modell konnte nicht geladen werden.",
-  dataError: "Die Daten konnten nicht geladen werden.",
-  webglError: "WebGL ist in diesem Browser nicht verfügbar.",
-  emptyModel: "Das Modell enthält keine Flächen.",
-  hint: "Drehen: linke Maustaste. Verschieben: mittlere oder rechte Maustaste. Zoom: Mausrad.",
-  pickFirst: "Zuerst ein Merkmal in der Liste oder ein Fähnchen wählen.",
-  pickMiss: "Kein Treffer auf der Oberfläche.",
-  anchorSet: "Fußpunkt gesetzt.",
-  geoMade: "Geometrie erzeugt.",
-  geoBad: "Diese Punkte ergeben keine Geometrie.",
-  finished: "Einrichtung auf diesem Rechner gespeichert (Lokaler Entwurf).",
-  discarded: "Ungespeicherte Änderungen verworfen.",
-  exported: "Einrichtung exportiert. Für alle: Datei als data/layout.json veröffentlichen.",
-  imported: "Einrichtung importiert (nur dieser Rechner).",
-  importInvalid: "Die Datei enthält keine gültige Einrichtung.",
-  reset: "Lokaler Entwurf gelöscht. Veröffentlichte Ansicht geladen.",
-  liveDown: "Live-Daten kurz nicht erreichbar. Letzte Werte bleiben.",
-  assigned: "Merkmal zugeordnet.",
+  loading: "Loading the model …",
+  modelError: "The model could not be loaded.",
+  dataError: "The data could not be loaded.",
+  webglError: "WebGL is not available in this browser.",
+  emptyModel: "The model has no surfaces.",
+  hint: "Orbit: left mouse button. Pan: middle or right mouse button. Zoom: wheel.",
+  pickFirst: "Select a feature in the list or click its label.",
+  pickMiss: "No hit on the surface.",
+  anchorSet: "Anchor set. Confirm & next saves it.",
+  geoMade: "Geometry created.",
+  geoBad: "These points do not make a geometry.",
+  finished: "Setup saved on this computer (local draft).",
+  discarded: "Unsaved changes discarded.",
+  exported: "Setup exported. Publish it as data/layout.json for everyone.",
+  imported: "Setup imported (this computer only).",
+  importInvalid: "The file is not a valid setup.",
+  reset: "Local draft deleted. Published view loaded.",
+  liveDown: "Live data is briefly unreachable. The last values stay.",
+  assigned: "Feature assigned.",
 };
 
 const els = {
@@ -209,6 +224,10 @@ const state = {
   wizardStep: "search",
   histCollapsed: false,
   timelineBasis: "all",
+  anchorMode: "geometry",
+  triangles: [],
+  triFoot: "centroid",
+  dirty: false,
   timelineBody: null,
   histDrag: null,
 };
@@ -216,18 +235,20 @@ const state = {
 const PICK_MIN = { Linie: 2, Kreis: 3, Ebene: 4, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 4 };
 const PICK_EXTRA = new Set(["Ebene", "Kreis", "Kugel"]);
 const PICK_HINT = {
-  Linie: ["Anfang", "Ende"],
-  Kreis: ["auf dem Kreis", "auf dem Kreis", "auf dem Kreis"],
-  Ebene: ["auf der Ebene", "auf der Ebene", "auf der Ebene", "auf der Ebene"],
-  Zylinder: ["auf dem Kreis", "auf dem Kreis", "auf dem Kreis", "in der Tiefe"],
-  Kegel: ["auf dem Kreis", "auf dem Kreis", "auf dem Kreis", "in der Tiefe"],
-  Kugel: ["auf der Kugel", "auf der Kugel", "auf der Kugel", "auf der Kugel"],
-  Langloch: ["am runden Ende", "am runden Ende", "am runden Ende", "am anderen Ende"],
+  Linie: ["start", "end"],
+  Kreis: ["on the circle", "on the circle", "on the circle"],
+  Ebene: ["on the plane", "on the plane", "on the plane", "on the plane"],
+  Zylinder: ["on the circle", "on the circle", "on the circle", "along the depth"],
+  Kegel: ["on the circle", "on the circle", "on the circle", "along the depth"],
+  Kugel: ["on the sphere", "on the sphere", "on the sphere", "on the sphere"],
+  Langloch: ["at the round end", "at the round end", "at the round end", "at the other end"],
 };
 const numberTextures = new Map();
 const geometryGroups = new Map();
 let pickRoot;
 let viewCube;
+let hoverMarker;
+let triangleMesh;
 const scratch = new THREE.Vector3();
 const pointerNdc = new THREE.Vector2();
 let renderer;
@@ -404,7 +425,7 @@ async function startAuthor(params) {
       await loadNamedView(viewName);
       return;
     } catch (error) {
-      toast(error.message || "Ansicht nicht geladen");
+      toast(error.message || "View not loaded");
     }
   }
   startWizard({
@@ -424,7 +445,7 @@ async function applyAuthorSelection(selection) {
   if (els.loadRetry) els.loadRetry.hidden = true;
   const spinner = els.loading?.querySelector(".spinner");
   if (spinner) spinner.hidden = false;
-  els.loadingText.textContent = "Modelle werden geladen …";
+  els.loadingText.textContent = "Loading models …";
   try {
     await loadHashedModels(selection.models, false);
   } catch (error) {
@@ -581,7 +602,7 @@ function bindUi() {
       return;
     }
     state.reconnect = true;
-    toast("Klicken Sie den neuen Fusspunkt oder eine Geometrie.");
+    toast("Click the new leader foot, or click a geometry.");
   });
   els.prepare.addEventListener("click", () => beginEdit());
   if (els.modeView) els.modeView.addEventListener("click", () => showViewMode());
@@ -604,8 +625,29 @@ function bindUi() {
   document.getElementById("type-seg")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-tool]");
     if (!button || !els.tool) return;
+    state.anchorMode = "geometry";
     els.tool.value = button.dataset.tool;
     els.tool.dispatchEvent(new Event("change"));
+  });
+  document.getElementById("anchor-seg")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-anchor]");
+    if (!button) return;
+    setAnchorMode(button.dataset.anchor);
+  });
+  document.getElementById("tri-clear")?.addEventListener("click", () => clearTriangles());
+  document.getElementById("tri-foot")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-tri]");
+    if (!button) return;
+    state.triFoot = button.dataset.tri === "edge" ? "edge" : "centroid";
+    commitTriangles(false);
+    syncDock();
+  });
+  document.getElementById("embed-open")?.addEventListener("click", () => openIframeCode(state.session?.name || ""));
+  document.getElementById("save-view-main")?.addEventListener("click", () => saveCurrentView().catch((error) => toast(error.message)));
+  document.getElementById("iframe-save")?.addEventListener("click", () => {
+    els.iframeDialog?.close();
+    if (els.viewDialog) els.viewDialog.hidden = false;
+    els.viewName?.focus();
   });
   document.getElementById("foot-seg")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-foot]");
@@ -619,6 +661,7 @@ function bindUi() {
     const placement = state.setup?.placements?.[state.selectedId];
     if (placement) placement.labelSize = button.dataset.size;
     if (state.setup?.labelTemplate) state.setup.labelTemplate.size = button.dataset.size;
+    markDirty();
     refreshFlagContents();
     syncDock();
   });
@@ -690,6 +733,8 @@ function bindUi() {
   els.view.addEventListener("pointermove", (event) => {
     state.nearFirst = nearFirstPoint(event);
     if (state.tool === "Ebene" && state.planeKind === "polyline") updatePickMarkers();
+    updateHover(event);
+    if (state.triangleBrush) addTriangleAt(event, false);
   });
   els.view.addEventListener("dblclick", () => {
     if (state.tool === "Ebene" && state.planeKind === "polyline" && state.picks.length >= 3 && !state.polylineClosed) closePolyline();
@@ -738,7 +783,7 @@ function bindUi() {
     if (!state.preview) return;
     state.extraArmed = true;
     updatePickStatus();
-    toast("Nächster Klick setzt einen weiteren Punkt.");
+    toast("The next click adds another point.");
   });
   els.fitUndo.addEventListener("click", undoPick);
   els.fitCancel.addEventListener("click", resetPicks);
@@ -821,7 +866,7 @@ function syncViewLock() {
   if (!els.viewLock) return;
   els.viewLock.classList.toggle("is-locked", state.viewLocked);
   els.viewLock.setAttribute("aria-pressed", String(state.viewLocked));
-  els.viewLock.textContent = state.viewLocked ? "Ansicht entsperren" : "Ansicht sperren";
+  els.viewLock.textContent = state.viewLocked ? "Unlock view" : "Lock view";
 }
 
 function initViewer() {
@@ -863,6 +908,19 @@ function initViewer() {
     state.userMovedCamera = true;
   });
   viewCube = new ViewCube(els.stage, camera, controls, (snapped) => applySnap(snapped));
+  hoverMarker = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.14, 8, 28),
+    new THREE.MeshBasicMaterial({ color: 0x1d4ed8, depthTest: false }),
+  );
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 12, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }),
+  );
+  hoverMarker.add(ring, dot);
+  hoverMarker.visible = false;
+  hoverMarker.renderOrder = 30;
+  scene.add(hoverMarker);
   syncViewLock();
   raycaster = new THREE.Raycaster();
 }
@@ -878,7 +936,7 @@ async function loadModel(url) {
   const timer = setTimeout(() => controller.abort(), modelTimeoutMs());
   try {
     const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`Modell nicht gefunden (${response.status})`);
+    if (!response.ok) throw new Error(`Model not found (${response.status})`);
     const text = await readModelText(response, (info) => {
       if (!info.total) return;
       els.loadingText.textContent = `${UI.loading} ${Math.min(100, Math.round((info.got / info.total) * 100))} %`;
@@ -899,7 +957,7 @@ async function loadModel(url) {
     scene.add(group);
     return group;
   } catch (error) {
-    if (error?.name === "AbortError") throw new Error("Zeitüberschreitung beim Laden des Modells.");
+    if (error?.name === "AbortError") throw new Error("Timed out while loading the model.");
     throw error;
   } finally {
     clearTimeout(timer);
@@ -1081,6 +1139,20 @@ function normalizePlacement(value) {
 
 function normalizeAnchor(anchor) {
   if (!anchor || typeof anchor !== "object") return null;
+  if (anchor.kind === "triangles" && Array.isArray(anchor.triangles)) {
+    const triangles = anchor.triangles.map((triangle) => ({
+      a: asVec3(triangle.a),
+      b: asVec3(triangle.b),
+      c: asVec3(triangle.c),
+    })).filter((triangle) => triangle.a && triangle.b && triangle.c);
+    if (!triangles.length) return null;
+    return {
+      kind: "triangles",
+      mode: anchor.mode === "edge" ? "edge" : "centroid",
+      point: asVec3(anchor.point),
+      triangles,
+    };
+  }
   if ((anchor.kind === "geometry" || anchor.geometryId) && typeof (anchor.geometryId) === "string") {
     const mode = ["center", "contour", "nearest", "mesh"].includes(anchor.mode)
       ? anchor.mode
@@ -1160,7 +1232,7 @@ function serializeSetup(setup) {
   return {
     schemaVersion: 2,
     space: "obj",
-    description: "Veroeffentlichte Ansicht, wenn diese Datei data/layout.json ist. Ein Lokaler Entwurf im Browser gilt nur auf diesem Rechner.",
+    description: "Published view when this file is data/layout.json. A local draft in the browser applies only on this computer.",
     refreshSeconds: setup.refreshSeconds,
     camera: setup.camera
       ? {
@@ -1215,7 +1287,18 @@ function serializePlacement(placement) {
     entry.flag = { x: round(placement.flag.x, 4), y: round(placement.flag.y, 4), pinned: Boolean(placement.flag.pinned) };
   }
   if (placement.color) entry.color = placement.color;
-  if (placement.anchor?.kind === "geometry") {
+  if (placement.anchor?.kind === "triangles" && placement.anchor.triangles?.length) {
+    entry.anchor = {
+      kind: "triangles",
+      mode: placement.anchor.mode === "edge" ? "edge" : "centroid",
+      point: placement.anchor.point ? roundVec(placement.anchor.point) : null,
+      triangles: placement.anchor.triangles.map((triangle) => ({
+        a: roundVec(triangle.a),
+        b: roundVec(triangle.b),
+        c: roundVec(triangle.c),
+      })),
+    };
+  } else if (placement.anchor?.kind === "geometry") {
     entry.anchor = {
       kind: "geometry",
       geometryId: placement.anchor.geometryId,
@@ -1261,10 +1344,11 @@ function applyCamera(saved) {
 
 function beginEdit() {
   if (!state.setup && !state.saved) {
-    toast("Zuerst ein Projekt wählen.");
+    toast("Choose a project first.");
     return;
   }
   state.edit = true;
+  state.reviewDone = false;
   state.setup = clone(state.saved || state.setup);
   document.body.classList.add("is-editing");
   state.viewLocked = false;
@@ -1273,6 +1357,7 @@ function beginEdit() {
   if (els.wizard) els.wizard.hidden = true;
   const keys = Object.keys(state.setup?.placements || {});
   if (!state.selectedId || !keys.includes(state.selectedId)) state.selectedId = keys[0] || null;
+  restoredFor = null;
   updatePickStatus();
   syncChrome();
   syncEditor();
@@ -1285,7 +1370,7 @@ function beginEdit() {
 
 function showViewMode() {
   if (!state.data) {
-    toast("Zuerst Referenz und Merkmale wählen.");
+    toast("Choose a reference and features first.");
     return;
   }
   if (state.edit) {
@@ -1319,7 +1404,7 @@ function finishEdit() {
   try {
     writeDraft(state.setup);
   } catch {
-    toast("Der Entwurf konnte nicht lokal gespeichert werden.");
+    toast("The draft could not be saved on this computer.");
     return;
   }
   state.saved = clone(state.setup);
@@ -1343,17 +1428,17 @@ function finishEdit() {
 function discardEdit() {
   if (els.discard.dataset.armed !== "true") {
     els.discard.dataset.armed = "true";
-    els.discard.textContent = "Sicher?";
+    els.discard.textContent = "Sure?";
     clearTimeout(discardTimer);
     discardTimer = setTimeout(() => {
       els.discard.dataset.armed = "false";
-      els.discard.textContent = "Verwerfen";
+      els.discard.textContent = "Discard";
     }, 3500);
     return;
   }
   clearTimeout(discardTimer);
   els.discard.dataset.armed = "false";
-  els.discard.textContent = "Verwerfen";
+  els.discard.textContent = "Discard";
   state.setup = clone(state.saved);
   state.edit = false;
   state.draftPoints = [];
@@ -1378,17 +1463,17 @@ function discardEdit() {
 function onResetClick() {
   if (els.resetBtn.dataset.armed !== "true") {
     els.resetBtn.dataset.armed = "true";
-    els.resetBtn.textContent = "Sicher?";
+    els.resetBtn.textContent = "Sure?";
     clearTimeout(resetTimer);
     resetTimer = setTimeout(() => {
       els.resetBtn.dataset.armed = "false";
-      els.resetBtn.textContent = "Zurücksetzen";
+      els.resetBtn.textContent = "Reset";
     }, 3500);
     return;
   }
   clearTimeout(resetTimer);
   els.resetBtn.dataset.armed = "false";
-  els.resetBtn.textContent = "Zurücksetzen";
+  els.resetBtn.textContent = "Reset";
   try {
     localStorage.removeItem(SETUP_KEY);
     localStorage.removeItem(LEGACY_KEY);
@@ -1545,7 +1630,7 @@ function fillFlag(article, key) {
   if (!characteristic) {
     article.classList.remove("is-oot");
     article.dataset.n = "0";
-    article.innerHTML = `<h2 class="flag-name">${escapeHtml(key)}</h2><p class="flag-meta">Keine Istwerte. Im Vorbereiten einem Merkmal zuordnen.</p>`;
+    article.innerHTML = `<h2 class="flag-name">${escapeHtml(key)}</h2><p class="flag-meta">No values. Assign a feature in Prepare.</p>`;
     markAnchor(article, key);
     return;
   }
@@ -1572,7 +1657,7 @@ function paintLabel(article, key) {
       note.className = "foot-warn";
       article.append(note);
     }
-    note.textContent = "Fußpunkt liegt nicht auf der Geometrie.";
+    note.textContent = "The anchor is not on the geometry.";
   } else if (note) note.remove();
 }
 
@@ -1828,7 +1913,9 @@ function onFlagPointerDown(event) {
   const offsetX = event.clientX - startRect.left;
   const offsetY = event.clientY - startRect.top;
   article.setPointerCapture(event.pointerId);
+  let moved = false;
   const move = (ev) => {
+    moved = true;
     const stageRect = els.stage.getBoundingClientRect();
     const x = clamp(ev.clientX - stageRect.left - offsetX, 0, Math.max(0, stageRect.width - article.offsetWidth));
     const y = clamp(ev.clientY - stageRect.top - offsetY, 0, Math.max(0, stageRect.height - 24));
@@ -1840,6 +1927,7 @@ function onFlagPointerDown(event) {
     article.removeEventListener("pointermove", move);
     article.removeEventListener("pointerup", up);
     article.removeEventListener("pointercancel", up);
+    if (moved) markDirty();
   };
   article.addEventListener("pointermove", move);
   article.addEventListener("pointerup", up);
@@ -1887,6 +1975,7 @@ function onHandlePointerDown(event) {
   };
   const up = () => {
     controls.enabled = !state.viewLocked;
+    if (handleDrag) markDirty();
     handleDrag = null;
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
@@ -1897,6 +1986,10 @@ function onHandlePointerDown(event) {
 
 function onViewPointerDown(event) {
   if (event.button !== 0) return;
+  if (state.edit && state.anchorMode === "triangles" && event.shiftKey) {
+    state.triangleBrush = true;
+    addTriangleAt(event, false);
+  }
   pointerDown = {
     x: event.clientX,
     y: event.clientY,
@@ -1918,7 +2011,9 @@ function onViewPointerUp(event) {
   const slop = tapSlop(pointerDown.type);
   const saved = pointerDown;
   pointerDown = null;
-  if (!state.edit) return;
+  const brushed = state.triangleBrush;
+  state.triangleBrush = false;
+  if (!state.edit || brushed) return;
   const pick = pickGesture({
     pointerType: saved.type,
     moved,
@@ -1968,40 +2063,48 @@ function minimumFor(tool) {
 
 function updatePickStatus() {
   updatePlaneUi();
+  if (state.anchorMode === "triangles") {
+    const count = state.triangles.length;
+    els.pickStatus.textContent = count
+      ? `${count} triangle${count === 1 ? "" : "s"} selected`
+      : "Click a triangle to toggle it. Shift-drag adds several.";
+    syncDock();
+    return;
+  }
   const need = minimumFor(state.tool);
   if (!need) {
-    els.pickStatus.textContent = placedMerkmal(state.selectedId) ? "Fußpunkt gesetzt." : "Ein Klick setzt den Fußpunkt.";
+    els.pickStatus.textContent = placedMerkmal(state.selectedId) ? "Anchor set." : "Click the model to set the anchor.";
     syncDock();
     return;
   }
   const have = state.picks.length;
   if (state.tool === "Ebene" && state.planeKind === "polyline" && !state.polylineClosed) {
     els.pickStatus.textContent = have < 3
-      ? `Ebene: Punkt ${have + 1} von 3`
-      : "Klick auf den ersten Punkt schliesst den Linienzug";
+      ? `Plane: point ${have + 1} of 3`
+      : "Click the first point to close the polyline";
     syncDock();
     return;
   }
   if (state.extraArmed) {
-    els.pickStatus.textContent = `${state.tool}: weiterer Punkt, bisher ${have}.`;
+    els.pickStatus.textContent = `${toolLabel(state.tool)}: extra point, ${have} so far.`;
     syncDock();
     return;
   }
   if (have < need) {
     const hint = PICK_HINT[state.tool]?.[have];
     els.pickStatus.textContent = hint
-      ? `${state.tool}: Punkt ${have + 1} von ${need} = ${hint}`
-      : `${state.tool}: Punkt ${have + 1} von ${need}`;
+      ? `${toolLabel(state.tool)}: point ${have + 1} of ${need} = ${hint}`
+      : `${toolLabel(state.tool)}: point ${have + 1} of ${need}`;
     syncDock();
     return;
   }
-  els.pickStatus.textContent = `${state.tool}: Punkt ${have} von ${need}`;
+  els.pickStatus.textContent = `${toolLabel(state.tool)}: point ${have} of ${need}`;
   syncDock();
 }
 
 function showPickControls() {
   if (els.fitPreview) els.fitPreview.hidden = false;
-  els.fitOk.hidden = !state.preview;
+  els.fitOk.hidden = true;
   els.fitMore.hidden = !(state.preview && PICK_EXTRA.has(state.tool));
   if (!state.preview) els.fitSummary.textContent = els.pickStatus.textContent;
 }
@@ -2079,25 +2182,60 @@ function updatePickMarkers() {
   });
 }
 
+function nearestEdgePoint(verts, target) {
+  let best = { point: verts[0].slice(), distance: Infinity };
+  for (let index = 0; index < verts.length; index += 1) {
+    const a = verts[index];
+    const b = verts[(index + 1) % verts.length];
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const denom = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1;
+    const t = Math.min(1, Math.max(0, ((target[0] - a[0]) * ab[0] + (target[1] - a[1]) * ab[1] + (target[2] - a[2]) * ab[2]) / denom));
+    const point = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
+    const distance = Math.hypot(point[0] - target[0], point[1] - target[1], point[2] - target[2]);
+    if (distance < best.distance) best = { point, distance };
+  }
+  return best;
+}
+
+function screenGap(from, to) {
+  if (!from || !to || from.behind || to.behind) return Infinity;
+  return Math.hypot(from.x - to.x, from.y - to.y);
+}
+
 function capturePick(hit) {
   const meshIndex = hit.mesh?.userData?.meshIndex || state.meshIndex;
   const face = meshIndex?.faces[hit.faceIndex];
   if (state.snap && face) {
+    const ids = [face.i0, face.i1, face.i2];
+    const verts = ids.map((id) => meshIndex.vertices[id]);
     const target = [hit.point.x, hit.point.y, hit.point.z];
-    let best = face.i0;
+    let best = 0;
     let bestDistance = Infinity;
-    for (const id of [face.i0, face.i1, face.i2]) {
-      const point = meshIndex.vertices[id];
+    verts.forEach((point, index) => {
       const distance = Math.hypot(point[0] - target[0], point[1] - target[1], point[2] - target[2]);
       if (distance < bestDistance) {
-        best = id;
+        best = index;
         bestDistance = distance;
       }
+    });
+    const edge = nearestEdgePoint(verts, target);
+    const hitScreen = projectToStage({ x: target[0], y: target[1], z: target[2] });
+    const vertexScreen = projectToStage({ x: verts[best][0], y: verts[best][1], z: verts[best][2] });
+    const edgeScreen = projectToStage({ x: edge.point[0], y: edge.point[1], z: edge.point[2] });
+    const vertexPx = screenGap(hitScreen, vertexScreen);
+    const edgePx = screenGap(hitScreen, edgeScreen);
+    if (edgePx + 4 < vertexPx && edgePx <= 14) {
+      return {
+        id: null,
+        point: edge.point,
+        normal: meshIndex.vertexNormals[ids[best]].slice(),
+      };
     }
+    const id = ids[best];
     return {
-      id: best,
-      point: meshIndex.vertices[best].slice(),
-      normal: meshIndex.vertexNormals[best].slice(),
+      id,
+      point: meshIndex.vertices[id].slice(),
+      normal: meshIndex.vertexNormals[id].slice(),
     };
   }
   return {
@@ -2113,7 +2251,7 @@ function runPickFit() {
   try {
     const fit = fitType(state.tool, points, normals, false);
     state.preview = geometryFromFit(fit, points);
-    els.fitSummary.textContent = `${formatFit(fit)} · ${fit.n} Punkte`;
+    els.fitSummary.textContent = `${formatFit(fit)} · ${fit.n} points`;
   } catch (error) {
     state.preview = null;
     els.fitSummary.textContent = error.message || UI.geoBad;
@@ -2121,6 +2259,247 @@ function runPickFit() {
   showPickControls();
   updatePickStatus();
   rebuildGeometries();
+}
+
+function markDirty() {
+  state.dirty = true;
+  if (els.unsaved) els.unsaved.hidden = false;
+}
+
+function setAnchorMode(mode) {
+  state.anchorMode = mode === "point" || mode === "triangles" ? mode : "geometry";
+  if (state.anchorMode === "point") {
+    if (els.tool.value !== "point") {
+      els.tool.value = "point";
+      els.tool.dispatchEvent(new Event("change"));
+      return;
+    }
+    resetPicks();
+    syncDock();
+    return;
+  }
+  if (state.anchorMode === "triangles") {
+    state.picks = [];
+    state.preview = null;
+    state.extraArmed = false;
+    updatePickMarkers();
+    updatePickStatus();
+    return;
+  }
+  if (els.tool.value === "point") {
+    els.tool.value = "Kreis";
+    els.tool.dispatchEvent(new Event("change"));
+    return;
+  }
+  resetPicks();
+  syncDock();
+}
+
+function allowsTriangles() {
+  const item = characteristicFor(state.selectedId) || {};
+  const text = `${item.type || ""} ${item.controlName || ""} ${item.name || ""}`.toLowerCase();
+  return /plane|surface|flat|profile|eben/.test(text) || state.tool === "Ebene";
+}
+
+function triangleOf(hit) {
+  const mesh = hit.mesh;
+  if (!mesh?.geometry?.attributes?.position || hit.faceIndex == null) return null;
+  const position = mesh.geometry.attributes.position;
+  const index = mesh.geometry.index;
+  const ids = index
+    ? [index.getX(hit.faceIndex * 3), index.getX(hit.faceIndex * 3 + 1), index.getX(hit.faceIndex * 3 + 2)]
+    : [hit.faceIndex * 3, hit.faceIndex * 3 + 1, hit.faceIndex * 3 + 2];
+  const vertex = (id) => {
+    const point = new THREE.Vector3().fromBufferAttribute(position, id).applyMatrix4(mesh.matrixWorld);
+    return { x: point.x, y: point.y, z: point.z };
+  };
+  return { key: `${mesh.uuid}:${ids.join("-")}`, a: vertex(ids[0]), b: vertex(ids[1]), c: vertex(ids[2]) };
+}
+
+function toggleTriangle(hit, exclusiveToggle) {
+  const triangle = triangleOf(hit);
+  if (!triangle || !state.selectedId) return;
+  const existing = state.triangles.findIndex((item) => item.key === triangle.key);
+  if (existing >= 0 && exclusiveToggle) state.triangles.splice(existing, 1);
+  else if (existing < 0) state.triangles.push(triangle);
+  commitTriangles(false);
+  updatePickStatus();
+}
+
+function addTriangleAt(event, toggle) {
+  const hit = pickSurface(event);
+  if (!hit) return;
+  toggleTriangle(hit, toggle);
+}
+
+function clearTriangles() {
+  state.triangles = [];
+  commitTriangles(false);
+  syncDock();
+}
+
+function triangleCentroid(list = state.triangles) {
+  if (!list.length) return null;
+  let areaSum = 0;
+  const sum = { x: 0, y: 0, z: 0 };
+  for (const triangle of list) {
+    const ab = [triangle.b.x - triangle.a.x, triangle.b.y - triangle.a.y, triangle.b.z - triangle.a.z];
+    const ac = [triangle.c.x - triangle.a.x, triangle.c.y - triangle.a.y, triangle.c.z - triangle.a.z];
+    const cross = [
+      ab[1] * ac[2] - ab[2] * ac[1],
+      ab[2] * ac[0] - ab[0] * ac[2],
+      ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    const area = Math.hypot(...cross) / 2 || 1e-6;
+    areaSum += area;
+    sum.x += ((triangle.a.x + triangle.b.x + triangle.c.x) / 3) * area;
+    sum.y += ((triangle.a.y + triangle.b.y + triangle.c.y) / 3) * area;
+    sum.z += ((triangle.a.z + triangle.b.z + triangle.c.z) / 3) * area;
+  }
+  return { x: sum.x / areaSum, y: sum.y / areaSum, z: sum.z / areaSum };
+}
+
+function labelScreen(key) {
+  const element = key ? els.flags.querySelector(`[data-id="${CSS.escape(key)}"]`) : null;
+  const stage = els.stage.getBoundingClientRect();
+  const rect = element?.getBoundingClientRect();
+  if (rect && rect.width) return { x: rect.left - stage.left + rect.width / 2, y: rect.top - stage.top + rect.height / 2 };
+  const flag = state.setup?.placements?.[key]?.flag;
+  if (flag && stage.width) return { x: flag.x * stage.width, y: flag.y * stage.height };
+  return { x: stage.width * 0.75, y: stage.height * 0.2 };
+}
+
+function triangleEdgePoint(list = state.triangles) {
+  const center = triangleCentroid(list);
+  if (!center) return null;
+  const label = labelScreen(state.selectedId);
+  let best = null;
+  let bestDistance = Infinity;
+  const edges = new Map();
+  for (const triangle of list) {
+    for (const [p, q] of [[triangle.a, triangle.b], [triangle.b, triangle.c], [triangle.c, triangle.a]]) {
+      const key = [p, q].map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)},${point.z.toFixed(3)}`).sort().join("|");
+      edges.set(key, edges.has(key) ? null : [p, q]);
+    }
+  }
+  for (const edge of edges.values()) {
+    if (!edge) continue;
+    const [p, q] = edge;
+    const sp = projectToStage(p);
+    const sq = projectToStage(q);
+    if (!sp || !sq || sp.behind || sq.behind) continue;
+    const abx = sq.x - sp.x;
+    const aby = sq.y - sp.y;
+    const denom = abx * abx + aby * aby || 1;
+    const t = Math.min(1, Math.max(0, ((label.x - sp.x) * abx + (label.y - sp.y) * aby) / denom));
+    const distance = Math.hypot(sp.x + abx * t - label.x, sp.y + aby * t - label.y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = {
+        x: p.x + (q.x - p.x) * t,
+        y: p.y + (q.y - p.y) * t,
+        z: p.z + (q.z - p.z) * t,
+      };
+    }
+  }
+  return best || center;
+}
+
+function commitTriangles(mark) {
+  if (!state.selectedId) return;
+  const placement = state.setup.placements[state.selectedId] || (state.setup.placements[state.selectedId] = {});
+  if (!state.triangles.length) {
+    if (placement.anchor?.kind === "triangles") placement.anchor = null;
+    drawTriangles();
+    return;
+  }
+  const point = state.triFoot === "edge" ? triangleEdgePoint() : triangleCentroid();
+  placement.anchor = {
+    kind: "triangles",
+    mode: state.triFoot,
+    point,
+    triangles: state.triangles.map(({ a, b, c }) => ({ a, b, c })),
+  };
+  if (mark) markDirty();
+  drawTriangles();
+  updateLeaders();
+}
+
+function drawTriangles() {
+  if (!scene) return;
+  if (triangleMesh) {
+    scene.remove(triangleMesh);
+    triangleMesh.traverse((obj) => obj.geometry?.dispose());
+    triangleMesh = null;
+  }
+  if (!state.triangles.length) return;
+  const positions = [];
+  const edges = [];
+  for (const triangle of state.triangles) {
+    for (const point of [triangle.a, triangle.b, triangle.c]) positions.push(point.x, point.y, point.z);
+    edges.push(
+      triangle.a.x, triangle.a.y, triangle.a.z, triangle.b.x, triangle.b.y, triangle.b.z,
+      triangle.b.x, triangle.b.y, triangle.b.z, triangle.c.x, triangle.c.y, triangle.c.z,
+      triangle.c.x, triangle.c.y, triangle.c.z, triangle.a.x, triangle.a.y, triangle.a.z,
+    );
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    color: 0x2563eb,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthTest: false,
+  }));
+  const lines = new THREE.BufferGeometry();
+  lines.setAttribute("position", new THREE.Float32BufferAttribute(edges, 3));
+  const outline = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false }));
+  triangleMesh = new THREE.Group();
+  triangleMesh.add(fill, outline);
+  triangleMesh.renderOrder = 12;
+  scene.add(triangleMesh);
+}
+
+function updateHover(event) {
+  const ring = document.getElementById("snap-hover");
+  const hide = () => {
+    if (hoverMarker) hoverMarker.visible = false;
+    if (ring) ring.hidden = true;
+  };
+  if (!state.edit || !state.snap) {
+    hide();
+    return;
+  }
+  const hit = pickSurface(event);
+  if (!hit) {
+    hide();
+    return;
+  }
+  const picked = state.anchorMode === "triangles" ? null : capturePick(hit);
+  const triangle = state.anchorMode === "triangles" ? triangleOf(hit) : null;
+  const at = picked
+    ? { x: picked.point[0], y: picked.point[1], z: picked.point[2] }
+    : (triangle ? triangleCentroid([triangle]) : null);
+  if (!at) {
+    hide();
+    return;
+  }
+  if (hoverMarker) {
+    hoverMarker.position.set(at.x, at.y, at.z);
+    hoverMarker.quaternion.copy(camera.quaternion);
+    const dist = Math.max(camera.position.distanceTo(hoverMarker.position), 1);
+    const world = (22 / Math.max(els.view.clientHeight, 1)) * dist * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    hoverMarker.scale.setScalar(Math.max(world, 0.15));
+    hoverMarker.visible = true;
+  }
+  const screen = projectToStage(at);
+  const stage = els.stage.getBoundingClientRect();
+  if (ring && screen && !screen.behind) {
+    ring.hidden = false;
+    ring.style.left = `${stage.left + screen.x}px`;
+    ring.style.top = `${stage.top + screen.y}px`;
+  }
 }
 
 function onSurfaceClick(hit) {
@@ -2139,6 +2518,10 @@ function onSurfaceClick(hit) {
     toast(UI.anchorSet);
     return;
   }
+  if (state.anchorMode === "triangles") {
+    toggleTriangle(hit, true);
+    return;
+  }
   if (state.tool === "point") {
     if (!state.selectedId) {
       setStatus(UI.pickFirst);
@@ -2147,8 +2530,10 @@ function onSurfaceClick(hit) {
     const picked = capturePick(hit);
     const placement = state.setup.placements[state.selectedId] || (state.setup.placements[state.selectedId] = {});
     placement.anchor = { kind: "point", mode: "mesh", point: { x: picked.point[0], y: picked.point[1], z: picked.point[2] } };
+    markDirty();
     toast(UI.anchorSet);
     updateLeaders();
+    updatePickStatus();
     return;
   }
   if (!state.selectedId) {
@@ -2156,7 +2541,7 @@ function onSurfaceClick(hit) {
     return;
   }
   if (!state.meshIndex) {
-    toast("Netz ist noch nicht vorbereitet.");
+    toast("The mesh is not ready yet.");
     return;
   }
   const need = minimumFor(state.tool);
@@ -2170,12 +2555,11 @@ function onSurfaceClick(hit) {
     }
   }
   if (state.preview && !state.extraArmed && !(state.tool === "Ebene" && state.planeKind === "polyline" && !state.polylineClosed)) {
-    toast("Uebernehmen, weiteren Punkt oder Abbrechen.");
-    return;
+    state.extraArmed = true;
   }
   const picked = capturePick(hit);
   if (picked.id != null && state.picks.some((item) => item.id === picked.id)) {
-    toast("Dieser Knoten ist schon gewählt.");
+    toast("That vertex is already selected.");
     return;
   }
   state.picks.push(picked);
@@ -2223,7 +2607,7 @@ function confirmPreview() {
   const previous = placement.anchor?.kind === "geometry"
     ? state.setup.geometries.find((item) => item.id === placement.anchor.geometryId)
     : null;
-  if (previous && !window.confirm("Die vorhandene Geometrie dieses Pruefmerkmals ersetzen?")) return;
+  if (previous && !window.confirm("Replace the existing geometry of this feature?")) return;
   if (previous) state.setup.geometries = state.setup.geometries.filter((item) => item.id !== previous.id);
   state.setup.geometries.push(state.preview);
   placement.anchor = { kind: "geometry", geometryId: state.preview.id, mode: "center", attach: "center" };
@@ -2493,6 +2877,20 @@ function probeApi() {
       rebuildGeometries();
       updatePickStatus();
       return { enabled: els.assignConfirm ? !els.assignConfirm.disabled : false, color };
+    },
+    previewTimeline(body) {
+      state.timelineBody = body;
+      state.histCollapsed = false;
+      state.edit = false;
+      if (els.wizard) els.wizard.hidden = true;
+      renderHistogram();
+      return document.querySelectorAll("#bubble-timeline canvas").length;
+    },
+    markViewSaved(name) {
+      state.session = { ...(state.session || {}), name };
+      state.dirty = false;
+      syncChrome();
+      return document.querySelector("[data-wizard-step=view]")?.className || "";
     },
     view() {
       return {
@@ -2955,6 +3353,7 @@ function setFootMode(mode) {
   }
   if (els.footMode) els.footMode.value = geometry ? mode : "mesh";
   if (els.geoAttach && geometry) els.geoAttach.value = mode;
+  markDirty();
   refreshFlagContents();
   updateLeaders();
 }
@@ -2982,7 +3381,7 @@ function updateStand(data, stale) {
   const label = when && !Number.isNaN(when.getTime())
     ? when.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
     : "--:--";
-  els.standBadge.textContent = stale ? `Stand: ${label} (veraltet)` : `Stand: ${label}`;
+  els.standBadge.textContent = stale ? `As of: ${label} (stale)` : `As of: ${label}`;
   els.standBadge.classList.toggle("is-stale", Boolean(stale));
 }
 
@@ -3023,9 +3422,9 @@ function startLivePoll() {
 
 function updateRangeNote() {
   if (!els.rangeNote) return;
-  const count = state.filterCount === "all" ? "alle" : String(state.filterCount || 25);
-  const dates = state.filterFrom || state.filterTo ? `, ${state.filterFrom || "…"} bis ${state.filterTo || "…"}` : "";
-  els.rangeNote.textContent = `Letzte ${count} Teile${dates}`;
+  const count = state.filterCount === "all" ? "all" : String(state.filterCount || 25);
+  const dates = state.filterFrom || state.filterTo ? `, ${state.filterFrom || "…"} to ${state.filterTo || "…"}` : "";
+  els.rangeNote.textContent = `Last ${count} parts${dates}`;
 }
 
 async function loadTimeline() {
@@ -3135,8 +3534,7 @@ function seriesBounds(series) {
 }
 
 function deDay(value) {
-  if (!value || value.length < 10) return "";
-  return `${value.slice(8, 10)}.${value.slice(5, 7)}.${value.slice(0, 4)}`;
+  return String(value || "").slice(0, 10);
 }
 
 function renderHistogram() {
@@ -3147,10 +3545,10 @@ function renderHistogram() {
   const chosen = seriesTotal(selected);
   const bounds = seriesBounds(selected);
   const label = state.filterFrom && state.filterTo
-    ? `Auswahl: ${deDay(state.filterFrom)} – ${deDay(state.filterTo)} · ${chosen} Teile`
+    ? `Selection: ${state.filterFrom} – ${state.filterTo} · ${chosen} parts`
     : state.filterCount === "all"
-      ? `Auswahl: Alle Teile · ${chosen} Teile`
-      : `Auswahl: Letzte ${state.filterCount || 25} Teile${bounds.from ? ` · ${deDay(bounds.from)} – ${deDay(bounds.to)}` : ""} · ${chosen} Teile`;
+      ? `Selection: all parts · ${chosen} parts`
+      : `Selection: last ${state.filterCount || 25} parts${bounds.from ? ` · ${bounds.from} – ${bounds.to}` : ""} · ${chosen} parts`;
   if (els.rangeNote) els.rangeNote.textContent = label;
   if (els.collapsedChip) els.collapsedChip.textContent = label;
   if (els.timelineTotal) els.timelineTotal.textContent = `(${total})`;
@@ -3160,7 +3558,7 @@ function renderHistogram() {
   if (els.basisAll) els.basisAll.classList.toggle("on", state.timelineBasis !== "sel");
   if (els.basisSel) els.basisSel.classList.toggle("on", state.timelineBasis === "sel");
   const show = viewingLayout();
-  if (els.stats) els.stats.hidden = !show;
+  if (els.stats) els.stats.hidden = true;
   if (!show) {
     if (els.timeline) els.timeline.hidden = true;
     if (els.timelineCollapsed) els.timelineCollapsed.hidden = true;
@@ -3232,9 +3630,11 @@ function saveNamedView() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(doc),
   }).then(async (response) => {
-    if (!response.ok) throw new Error("Ansicht nicht gespeichert");
-    toast(`Ansicht ${doc.name} gespeichert`);
+    if (!response.ok) throw new Error("View not saved");
+    toast(`View ${doc.name} saved`);
     state.session = { ...(state.session || {}), name: doc.name };
+    state.dirty = false;
+    syncChrome();
     return refreshViewList();
   });
 }
@@ -3242,7 +3642,7 @@ function saveNamedView() {
 async function refreshViewList() {
   if (!els.viewList) return;
   const response = await fetch("/api/views", { cache: "no-store" });
-  if (!response.ok) throw new Error("Ansichten nicht geladen");
+  if (!response.ok) throw new Error("Views could not be loaded");
   const body = await response.json();
   els.viewList.replaceChildren();
   for (const item of body.items || []) {
@@ -3253,7 +3653,7 @@ async function refreshViewList() {
     const code = document.createElement("button");
     code.type = "button";
     code.className = "iframe-for";
-    code.textContent = "iframe-Code";
+    code.textContent = "Embed code";
     code.addEventListener("click", (event) => {
       event.stopPropagation();
       openIframeCode(item.name);
@@ -3269,7 +3669,7 @@ async function refreshViewList() {
 
 async function loadNamedView(name) {
   const response = await fetch(`/api/views/${encodeURIComponent(name)}`, { cache: "no-store" });
-  if (!response.ok) throw new Error("Ansicht nicht gefunden");
+  if (!response.ok) throw new Error("View not found");
   const view = await response.json();
   state.session = {
     name: view.name,
@@ -3396,17 +3796,17 @@ async function loadHashedModels(models, cachedOnly = false, onProgress) {
     try {
       response = await fetch(`/api/models/${encodeURIComponent(model.hash)}${suffix}`, { cache: "force-cache", signal: controller.signal });
     } catch (error) {
-      if (error?.name === "AbortError") throw new Error("Zeitüberschreitung beim Laden des Modells.");
+      if (error?.name === "AbortError") throw new Error("Timed out while loading the model.");
       throw error;
     } finally {
       clearTimeout(timer);
     }
     if (!response.ok) {
       if (cachedOnly) {
-        toast(`${model.name || model.hash} ist nicht im Cache.`);
+        toast(`${model.name || model.hash} is not in the cache.`);
         continue;
       }
-      throw new Error(`${model.name || model.hash} fehlt`);
+      throw new Error(`${model.name || model.hash} is missing`);
     }
     const text = await readModelText(response, onProgress, model.name || model.hash);
     if (gen !== modelLoadGen) return;
@@ -3476,28 +3876,28 @@ function pickSurface(event) {
 function syncChrome() {
   const live = state.dataMode === "live";
   const author = document.body.dataset.mode === "author" && !live;
-  els.dataBadge.textContent = live ? "Live" : author ? "Helfer" : "Beispieldaten";
+  els.dataBadge.textContent = live ? "Live" : author ? "Helper" : "Sample data";
   els.dataBadge.classList.toggle("is-live", live);
   els.setupBadge.hidden = false;
-  els.setupBadge.textContent = state.usingDraft ? "Lokaler Entwurf" : "Veröffentlichte Ansicht";
+  els.setupBadge.textContent = state.usingDraft ? "Local draft" : "Published view";
   els.setupBadge.classList.toggle("is-draft", state.usingDraft);
   els.setupBadge.classList.toggle("is-published", !state.usingDraft);
   els.setupBadge.title = state.usingDraft
-    ? "Diese Ansicht liegt nur in diesem Browser. Export ersetzen und data/layout.json veroeffentlichen, damit alle sie sehen."
-    : "Ansicht aus data/layout.json. Vorbereiten und Abschliessen speichert einen Entwurf nur auf diesem Rechner.";
+    ? "This view is only in this browser. Export it and publish data/layout.json so everyone sees it."
+    : "View from data/layout.json. Prepare and finish stores a draft on this computer only.";
   if (state.data?.part?.name) els.partName.textContent = state.data.part.name;
   const template = state.dataMode === "live" ? state.data?.part?.template : null;
   if (els.templateBadge) {
     const pieceOnly = state.session?.pieceId && !state.session?.templateId;
     const label = pieceOnly
-      ? `Teil: ${state.session.pieceName || template?.name || state.session.pieceId}`
-      : template?.name ? `Vorlage: ${template.name}` : "";
+      ? `Part: ${state.session.pieceName || template?.name || state.session.pieceId}`
+      : template?.name ? `Template: ${template.name}` : "";
     els.templateBadge.hidden = !label;
     els.templateBadge.textContent = label;
   }
   if (els.viewBadge) {
     els.viewBadge.hidden = !state.session?.name;
-    els.viewBadge.textContent = state.session?.name ? `Ansicht: ${state.session.name}` : "";
+    els.viewBadge.textContent = state.session?.name ? `View: ${state.session.name}` : "";
   }
   syncModes();
   renderSteps();
@@ -3519,20 +3919,28 @@ function syncModes() {
   }
   if (els.finish) els.finish.hidden = !state.edit;
   if (els.discard) els.discard.hidden = !state.edit;
+  const embed = document.getElementById("embed-open");
+  if (embed) embed.hidden = Boolean(state.edit);
+  const saveMain = document.getElementById("save-view-main");
+  if (saveMain) saveMain.hidden = Boolean(state.edit) || !viewing;
+  const unsaved = document.getElementById("unsaved");
+  if (unsaved) unsaved.hidden = !state.dirty;
 }
 
 function renderSteps() {
   if (!els.steps) return;
-  const labels = ["Projekt", "Vorlage", "Referenz", "Merkmale", "Platzieren", "Ansicht"];
+  const labels = ["Project", "Template", "Reference", "Features", "Place", "View"];
   const keys = ["search", "choice", "models", "controls", "edit", "view"];
   const map = { search: 0, choice: 1, models: 2, controls: 3, edit: 4, view: 5 };
   let index = 5;
   if (state.edit) index = 4;
   else if (els.wizard && !els.wizard.hidden) index = map[state.wizardStep] ?? 0;
   else if (!state.data) index = 0;
+  const viewDone = Boolean(state.session?.name) && !state.dirty;
   els.steps.innerHTML = labels.map((label, step) => {
-    const cls = step === index ? "on" : step < index ? "done" : "";
-    const mark = step < index ? "✓" : String(step + 1);
+    const done = step < index || (step === 5 && viewDone);
+    const cls = `${step === index ? "on" : ""} ${done ? "done" : ""}`.trim();
+    const mark = done ? "✓" : String(step + 1);
     return `<button type="button" class="${cls}" data-wizard-step="${keys[step]}"><b>${mark}</b>${label}</button>`;
   }).join("");
 }
@@ -3544,6 +3952,8 @@ function placedMerkmal(key) {
 
 function confirmReady() {
   if (!state.edit || !state.selectedId) return false;
+  if (state.anchorMode === "triangles") return state.triangles.length > 0;
+  if (state.tool === "point") return placedMerkmal(state.selectedId);
   if (state.picks.length) {
     if (state.tool === "Ebene" && state.planeKind === "polyline") return state.polylineClosed && Boolean(state.preview);
     return Boolean(state.preview);
@@ -3552,8 +3962,14 @@ function confirmReady() {
 }
 
 function confirmMerkmal() {
+  if (state.reviewDone) {
+    showViewMode();
+    return;
+  }
   if (!confirmReady()) return;
+  if (state.anchorMode === "triangles") commitTriangles(true);
   if (state.preview) confirmPreview();
+  markDirty();
   const keys = Object.keys(state.setup?.placements || {});
   const start = Math.max(0, keys.indexOf(state.selectedId));
   let nextId = null;
@@ -3565,7 +3981,8 @@ function confirmMerkmal() {
     }
   }
   if (!nextId) {
-    showViewMode();
+    state.reviewDone = true;
+    syncDock();
     return;
   }
   state.selectedId = nextId;
@@ -3579,10 +3996,13 @@ function syncDock() {
   const keys = Object.keys(state.setup?.placements || {});
   const index = Math.max(0, keys.indexOf(state.selectedId));
   const ready = confirmReady();
-  const need = state.tool === "point"
-    ? 1
-    : (state.tool === "Ebene" && state.planeKind === "polyline" ? Math.max(3, state.picks.length || 3) : (PICK_MIN[state.tool] || 1));
-  const have = state.tool === "point" ? (placedMerkmal(state.selectedId) ? 1 : 0) : state.picks.length;
+  const triangleMode = state.anchorMode === "triangles";
+  const need = triangleMode
+    ? Math.max(1, state.triangles.length)
+    : state.tool === "point"
+      ? 1
+      : (state.tool === "Ebene" && state.planeKind === "polyline" ? Math.max(3, state.picks.length || 3) : (PICK_MIN[state.tool] || 1));
+  const have = triangleMode ? state.triangles.length : state.tool === "point" ? (placedMerkmal(state.selectedId) ? 1 : 0) : state.picks.length;
   const doneCount = keys.filter((key) => placedMerkmal(key)).length;
   if (els.assignBar) els.assignBar.style.width = keys.length ? `${(doneCount / keys.length) * 100}%` : "0";
   if (els.assignSwatch) els.assignSwatch.style.background = state.selectedId ? colorForKey(state.selectedId) : "transparent";
@@ -3644,13 +4064,29 @@ function syncDock() {
   if (els.blkLabel) els.blkLabel.classList.toggle("dis", !ready);
   if (els.blkFoot) els.blkFoot.classList.toggle("ok", ready);
   if (els.blkLabel) els.blkLabel.classList.toggle("ok", ready);
-  if (els.assignConfirm) {
-    els.assignConfirm.disabled = !ready;
-    const sub = els.assignConfirm.querySelector(".sub");
-    const next = Math.min(index + 2, Math.max(keys.length, 1));
-    if (sub) sub.textContent = ready && doneCount >= keys.length ? "zur Ansicht" : `weiter zu Merkmal ${next}`;
+  const typeSeg = document.getElementById("type-seg");
+  if (typeSeg) typeSeg.hidden = state.anchorMode !== "geometry";
+  const triTools = document.getElementById("triangle-tools");
+  if (triTools) triTools.hidden = state.anchorMode !== "triangles";
+  const triButton = document.getElementById("anchor-triangles");
+  if (triButton) triButton.hidden = !allowsTriangles();
+  for (const button of document.querySelectorAll("#anchor-seg [data-anchor]")) {
+    button.classList.toggle("on", button.dataset.anchor === state.anchorMode);
   }
-  if (els.confirmHint) els.confirmHint.textContent = ready ? "oder Enter drücken" : "erst Schritt 1 + 2 erledigen";
+  for (const button of document.querySelectorAll("#tri-foot [data-tri]")) {
+    button.classList.toggle("on", button.dataset.tri === state.triFoot);
+  }
+  if (els.assignConfirm) {
+    els.assignConfirm.disabled = state.reviewDone ? false : !ready;
+    els.assignConfirm.innerHTML = state.reviewDone
+      ? `Finish<br><span class="sub">${doneCount} of ${keys.length} features anchored</span>`
+      : `Confirm &amp; next<br><span class="sub">saves this feature</span>`;
+  }
+  if (els.confirmHint) {
+    els.confirmHint.textContent = state.reviewDone
+      ? `${doneCount} of ${keys.length} features anchored`
+      : ready ? "or press Enter" : "set the anchor first";
+  }
 }
 
 function syncEditor() {
@@ -3691,7 +4127,43 @@ function syncEditor() {
     highlightPalette(colorForKey(state.selectedId));
   }
   writeTemplateForm();
+  restoreAnchorForSelection();
   updateAssignHeader();
+}
+
+let restoredFor = null;
+
+function restoreAnchorForSelection() {
+  if (restoredFor === state.selectedId) {
+    drawTriangles();
+    return;
+  }
+  restoredFor = state.selectedId;
+  const anchor = state.setup?.placements?.[state.selectedId]?.anchor;
+  if (anchor?.kind === "triangles" && anchor.triangles?.length) {
+    state.anchorMode = "triangles";
+    state.triFoot = anchor.mode === "edge" ? "edge" : "centroid";
+    state.triangles = anchor.triangles.map((triangle, index) => ({
+      key: `saved:${index}`,
+      a: triangle.a,
+      b: triangle.b,
+      c: triangle.c,
+    }));
+  } else {
+    state.triangles = [];
+    if (anchor?.kind === "point") {
+      state.anchorMode = "point";
+      state.tool = "point";
+      if (els.tool) els.tool.value = "point";
+    } else {
+      if (state.anchorMode !== "geometry") state.anchorMode = "geometry";
+      if (state.tool === "point") {
+        state.tool = "Kreis";
+        if (els.tool) els.tool.value = "Kreis";
+      }
+    }
+  }
+  drawTriangles();
 }
 
 function setAssignMode(mode) {
@@ -3776,7 +4248,7 @@ function hideChartTip() {
 }
 
 function tooltipHtml(characteristic, sample) {
-  const fmt = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  const fmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
   const when = formatStamp(sample.timestamp);
   const created = formatStamp(sample.creationDateUser);
   const deviation = sample.value - characteristic.nominal;
@@ -3785,12 +4257,12 @@ function tooltipHtml(characteristic, sample) {
     .map(([key, value]) => `<div>${escapeHtml(key)}: ${escapeHtml(value)}</div>`)
     .join("");
   return [
-    `<div><strong>${escapeHtml(sample.pieceName || sample.pieceId || "Teil")}</strong></div>`,
-    `<div>Istwert: ${fmt.format(sample.value)} ${escapeHtml(characteristic.unit)}</div>`,
-    `<div>Abweichung: ${deviation >= 0 ? "+" : ""}${fmt.format(deviation)} ${escapeHtml(characteristic.unit)}</div>`,
-    `<div>${outside ? "ausser Toleranz" : "in Toleranz"}</div>`,
-    when ? `<div>Messzeit: ${escapeHtml(when)}</div>` : "",
-    created ? `<div>Erstellt: ${escapeHtml(created)}</div>` : "",
+    `<div><strong>${escapeHtml(sample.pieceName || sample.pieceId || "Part")}</strong></div>`,
+    `<div>Value: ${fmt.format(sample.value)} ${escapeHtml(characteristic.unit)}</div>`,
+    `<div>Deviation: ${deviation >= 0 ? "+" : ""}${fmt.format(deviation)} ${escapeHtml(characteristic.unit)}</div>`,
+    `<div>${outside ? "out of tolerance" : "in tolerance"}</div>`,
+    when ? `<div>Measured: ${escapeHtml(when)}</div>` : "",
+    created ? `<div>Created: ${escapeHtml(created)}</div>` : "",
     props,
   ].join("");
 }
@@ -3799,7 +4271,7 @@ function formatStamp(value) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return `${date.toISOString().slice(0, 10)} ${date.toISOString().slice(11, 16)} UTC`;
 }
 
 function setStatus(message) {
@@ -3810,7 +4282,7 @@ function updateAssignHeader() {
   const keys = Object.keys(state.setup?.placements || {});
   const index = Math.max(0, keys.indexOf(state.selectedId));
   const characteristic = state.selectedId ? characteristicFor(state.selectedId) : null;
-  if (els.assignStep) els.assignStep.textContent = keys.length ? `Merkmal ${index + 1} von ${keys.length}` : "Merkmal";
+  if (els.assignStep) els.assignStep.textContent = keys.length ? `Feature ${index + 1} of ${keys.length}` : "Feature";
   if (els.assignName) els.assignName.textContent = characteristic ? controlLabel(characteristic) : "";
   const pointMode = !els.tool || els.tool.value === "point";
   if (els.modePoint) els.modePoint.classList.toggle("is-on", pointMode);
@@ -3826,14 +4298,35 @@ function embedSnippet(name) {
     url.searchParams.set("view", name);
   }
   const src = url.href.replace(/"/g, "%22");
-  return `<iframe src="${src}" width="100%" height="700" style="border:0" title="Merkmal-Viewer"></iframe>`;
+  return `<iframe src="${src}" width="100%" height="700" style="border:0" title="Feature Viewer"></iframe>`;
 }
 
 function openIframeCode(name) {
   if (!els.iframeSnippet || !els.iframeDialog) return;
-  els.iframeSnippet.value = embedSnippet(name || "");
+  const saved = name || state.session?.name || "";
+  const note = document.getElementById("iframe-unsaved");
+  const save = document.getElementById("iframe-save");
+  if (!saved) {
+    if (note) note.hidden = false;
+    if (save) save.hidden = false;
+    els.iframeSnippet.value = "";
+  } else {
+    if (note) note.hidden = true;
+    if (save) save.hidden = true;
+    els.iframeSnippet.value = embedSnippet(saved);
+  }
   if (typeof els.iframeDialog.showModal === "function") els.iframeDialog.showModal();
   else els.iframeDialog.hidden = false;
+}
+
+async function saveCurrentView() {
+  if (state.session?.name && els.viewName) {
+    els.viewName.value = state.session.name;
+    await saveNamedView();
+    return;
+  }
+  if (els.viewDialog) els.viewDialog.hidden = false;
+  els.viewName?.focus();
 }
 
 async function copyIframeSnippet() {

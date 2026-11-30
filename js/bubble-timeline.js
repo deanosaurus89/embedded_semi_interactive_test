@@ -8,6 +8,13 @@ function ensureStyle() {
   document.head.append(node);
 }
 
+export function dayIndex(value) {
+  const day = String(value || "").slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return null;
+  return Math.round(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 864e5);
+}
+
 export function lastParts(series, count) {
   const limit = Number(count);
   if (!Number.isFinite(limit) || limit <= 0) return series.map((item) => ({ ...item, days: [] }));
@@ -40,34 +47,34 @@ export function renderBubbleTimeline(container, options){
   const DAY = 864e5;
   const o = Object.assign({series:[], range:null, highlight:null, onApplyRange:null,
     height:190, rMin:3, rMax:24, showNumbersFrom:13, minSpanDays:10}, options||{});
-  const MON = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
-  const MONL = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
-  const WD = ['So','Mo','Di','Mi','Do','Fr','Sa'];
-  const toIdx = s => { const [y,m,d]=s.split('-').map(Number); return Math.round(Date.UTC(y,m-1,d)/DAY); };
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const MONL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const toIdx = s => dayIndex(s);
   const dt = i => new Date(i*DAY);
   const pad2 = n => String(n).padStart(2,'0');
-  const fmt = i => { const d=dt(i); return pad2(d.getUTCDate())+'.'+pad2(d.getUTCMonth()+1)+'.'+d.getUTCFullYear(); };
-  const fmtShort = i => { const d=dt(i); return pad2(d.getUTCDate())+'.'+pad2(d.getUTCMonth()+1)+'.'; };
+  const fmt = i => iso(i);
+  const fmtShort = i => { const d=dt(i); return pad2(d.getUTCMonth()+1)+'-'+pad2(d.getUTCDate()); };
   const iso = i => dt(i).toISOString().slice(0,10);
   const monthStart = i => { const d=dt(i); return Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/DAY); };
   const addMonths = (i,k) => { const d=dt(i); return Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+k,1)/DAY); };
   const monday = i => i - ((i+3)%7);            // 1970-01-01 war ein Donnerstag
   const isoWeek = i => { const th = monday(i)+3; const y=dt(th).getUTCFullYear();
     const jan4=Math.round(Date.UTC(y,0,4)/DAY); return {w:1+Math.round((th-(monday(jan4)+3))/7), y}; };
-  const fmtN = n => n.toLocaleString('de-DE');
+  const fmtN = n => n.toLocaleString('en-US');
 
   container.classList.add('bt');
   container.innerHTML = `
     <div class="bt-bar">
-      <span class="bt-agg" title="Wird beim Zoomen automatisch gewählt">Kreise: <span data-l="day">pro Tag</span><span data-l="week">pro Woche</span><span data-l="month">pro Monat</span></span>
-      <span class="bt-legend">Größe = Anzahl Teile <canvas width="10" height="10"></canvas></span>
+      <span class="bt-agg" title="Chosen automatically while zooming">Circles: <span data-l="day">per day</span><span data-l="week">per week</span><span data-l="month">per month</span></span>
+      <span class="bt-legend">Size = part count <canvas width="10" height="10"></canvas></span>
       <span class="bt-cols"></span>
       <span class="bt-right"><span class="bt-vis"></span>
-      <button class="btn bt-apply" title="Sichtbaren Zeitraum als Teileauswahl übernehmen">Diesen Zeitraum auswählen</button>
-      <button class="btn bt-reset" title="Ganzen Zeitraum zeigen">Zurücksetzen</button></span>
+      <button class="btn bt-apply" title="Use the visible range as the part filter">Use this range</button>
+      <button class="btn bt-reset" title="Show the whole range">Reset</button></span>
     </div>
     <div class="bt-main"><canvas></canvas><div class="bt-tip"></div></div>
-    <div class="bt-ovl"><span>Übersicht – gesamter Zeitraum (Rahmen ziehen = verschieben, daneben ziehen = Bereich wählen)</span><span class="bt-hint">Mausrad: zoomen · Ziehen: verschieben · Shift+Ziehen: Bereich vergrößern · Klick auf Kreis: hineinzoomen · Doppelklick: zurücksetzen</span></div>
+    <div class="bt-ovl"><span>Overview of the whole range (drag the frame to pan, drag beside it to choose a range)</span><span class="bt-hint">Wheel: zoom · Drag: pan · Shift+drag: zoom to a range · Click a circle: zoom in · Double-click: reset</span></div>
     <div class="bt-ov"><canvas></canvas></div>`;
   const $ = s => container.querySelector(s);
   const main = $('.bt-main'), cv = $('.bt-main canvas'), ov = $('.bt-ov canvas'), tip = $('.bt-tip');
@@ -85,7 +92,7 @@ export function renderBubbleTimeline(container, options){
     const rng = o.range ? [toIdx(o.range.from), toIdx(o.range.to)] : null;
     const series = o.series.map(s => {
       const days = new Map();
-      for (const d of s.days){ const i=toIdx(d.date); if (rng && (i<rng[0]||i>rng[1])) continue; if(d.count>0) days.set(i,(days.get(i)||0)+d.count); }
+      for (const d of s.days){ const i=toIdx(d.date); if (i==null) continue; if (rng && (i<rng[0]||i>rng[1])) continue; if(d.count>0) days.set(i,(days.get(i)||0)+d.count); }
       return {name:s.name, color:s.color, days};
     });
     let lo=Infinity, hi=-Infinity, total=0;  // lo/hi = erster/letzter Tag mit Daten (bzw. Bereichsgrenzen)
@@ -149,7 +156,7 @@ export function renderBubbleTimeline(container, options){
     const res=[], majors=[]; const [u,step]=c;
     const a=Math.floor(view[0])-1, b=Math.ceil(view[1])+1;
     if (u==='day'){ for(let i=a;i<=b;i++){ if(step===2 && i%2) continue; const d=dt(i); res.push({i,lab:WD[d.getUTCDay()]+' '+d.getUTCDate()+'.'}); } }
-    if (u==='week'){ for(let i=monday(a);i<=b;i+=7) res.push({i,lab:'KW '+isoWeek(i).w}); }
+    if (u==='week'){ for(let i=monday(a);i<=b;i+=7) res.push({i,lab:'W'+isoWeek(i).w}); }
     if (u==='month'){ for(let i=monthStart(a);i<=b;i=addMonths(i,1)){ const m=dt(i).getUTCMonth(); if(m%step) continue; res.push({i,lab: step===3?('Q'+(m/3+1)):MON[m]}); } }
     if (u==='year'){ for(let y=dt(a).getUTCFullYear();y<=dt(b).getUTCFullYear()+1;y++) res.push({i:Math.round(Date.UTC(y,0,1)/DAY),lab:String(y)}); }
     // obere Zeile: Monat+Jahr bei Tag/Woche, Jahr bei Monat/Quartal
@@ -171,7 +178,7 @@ export function renderBubbleTimeline(container, options){
     if (S.hl){ const x0=Math.max(PADL,x(S.hl[0])), x1=Math.min(W-PADR,x(S.hl[1]));
       if (x1>x0){ ctx.fillStyle='rgba(242,183,5,.13)'; ctx.fillRect(x0,PADT-4,x1-x0,plotB-PADT+4);
         ctx.fillStyle='rgba(242,183,5,.9)'; ctx.fillRect(x0,PADT-4,x1-x0,3);
-        ctx.fillStyle='#9a7400'; ctx.font='600 11px Segoe UI,Arial'; if(x1-x0>50) ctx.fillText('Auswahl',x0+4,PADT+10); } }
+        ctx.fillStyle='#9a7400'; ctx.font='600 11px Segoe UI,Arial'; if(x1-x0>50) ctx.fillText('Selection',x0+4,PADT+10); } }
     // Raster + Achse
     const T=ticks();
     ctx.font='11px Segoe UI,Arial'; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
@@ -185,6 +192,7 @@ export function renderBubbleTimeline(container, options){
       if(px>=PADL){ ctx.strokeStyle='#c9d0db'; ctx.beginPath(); ctx.moveTo(px+.5,PADT); ctx.lineTo(px+.5,plotB+34); ctx.stroke(); }
       const lx=Math.max(PADL,px)+4; const w=ctx.measureText(k.lab).width; if(lx+w<nx-2) { ctx.fillStyle='#3b4554'; ctx.fillText(k.lab,lx,plotB+33); } }
     ctx.strokeStyle='#b7bfcc'; ctx.beginPath(); ctx.moveTo(PADL,plotB+.5); ctx.lineTo(W-PADR,plotB+.5); ctx.stroke();
+    if (!S.total){ ctx.fillStyle='#6b7686'; ctx.font='14px Segoe UI,Arial'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('No measurements in this range', W/2, (PADT+plotB)/2); ctx.textAlign='left'; ctx.textBaseline='alphabetic'; }
     // Spuren + Kreise
     const R=radiusFn(level); drawn=[];
     ctx.save(); ctx.beginPath(); ctx.rect(PADL-R.rMax,0,plotW()+2*R.rMax,plotB); ctx.clip();
@@ -246,13 +254,13 @@ export function renderBubbleTimeline(container, options){
     const nice = v => { const p=Math.pow(10,Math.floor(Math.log10(v))); const m=v/p; return (m>=5?5:m>=2?2:1)*p; };
     const vals=[1]; const mid=nice(R.max/4); if(mid>1&&mid<R.max) vals.push(mid); const top=R.max>=10?nice(R.max):R.max; if(top>vals[vals.length-1]) vals.push(Math.min(top,R.max)>vals[vals.length-1]?Math.min(top,R.max):R.max);
     const rr=vals.map(v=>R(v)); const h=Math.ceil(2*Math.max(...rr))+2; let w=0; lctx.font='11px Segoe UI,Arial';
-    vals.forEach((v,i)=>{ w+=2*rr[i]+6+lctx.measureText(v+(i===vals.length-1?' Teile':'')).width+10; });
+    vals.forEach((v,i)=>{ w+=2*rr[i]+6+lctx.measureText(v+(i===vals.length-1?' parts':'')).width+10; });
     legCv.width=w*dpr; legCv.height=h*dpr; legCv.style.width=w+'px'; legCv.style.height=h+'px'; lctx.setTransform(dpr,0,0,dpr,0,0);
     let px=0; lctx.font='11px Segoe UI,Arial'; lctx.textBaseline='middle';
     vals.forEach((v,i)=>{ const r=rr[i]; lctx.beginPath(); lctx.arc(px+r+1,h/2,r,0,Math.PI*2); lctx.fillStyle='rgba(107,118,134,.35)'; lctx.fill(); lctx.strokeStyle='#6b7686'; lctx.stroke();
-      px+=2*r+6; lctx.fillStyle='#4a5565'; const lab=v+(i===vals.length-1?' Teile':''); lctx.fillText(lab,px,h/2); px+=lctx.measureText(lab).width+10; });
+      px+=2*r+6; lctx.fillStyle='#4a5565'; const lab=v+(i===vals.length-1?' parts':''); lctx.fillText(lab,px,h/2); px+=lctx.measureText(lab).width+10; });
     const a=Math.max(Math.ceil(view[0]),Math.round(S.dLo)), b=Math.min(Math.floor(view[1])-1,Math.round(S.dHi));
-    $('.bt-vis').textContent = 'Sichtbar: '+fmt(a)+' – '+fmt(b)+' · '+fmtN(visibleCount())+' Teile';
+    $('.bt-vis').textContent = 'Visible: '+fmt(a)+' – '+fmt(b)+' · '+fmtN(visibleCount())+' parts';
     const isFull = Math.abs(view[0]-S.full[0])<.5 && Math.abs(view[1]-S.full[1])<.5;
     $('.bt-reset').disabled = isFull; $('.bt-reset').style.opacity = isFull ? 0.45 : 1;
   }
@@ -269,11 +277,11 @@ export function renderBubbleTimeline(container, options){
   function describe(d){
     const e=d.e; let head;
     if (level==='day'){ head=WD[dt(e.start).getUTCDay()]+', '+fmt(e.start); }
-    else if (level==='week'){ const w=isoWeek(e.start); head='KW '+w.w+'/'+w.y+' · '+fmtShort(e.start)+'–'+fmt(e.end-1); }
+    else if (level==='week'){ const w=isoWeek(e.start); head='W'+w.w+' '+w.y+' · '+fmtShort(e.start)+'–'+fmt(e.end-1); }
     else { const m=dt(e.start); head=MONL[m.getUTCMonth()]+' '+m.getUTCFullYear(); }
-    return `<b>${fmtN(e.count)} ${e.count===1?'Teil':'Teile'}</b> gemessen<br>${head}`+
+    return `<b>${fmtN(e.count)} ${e.count===1?'part':'parts'}</b> measured<br>${head}`+
       (S.series.length>1?`<br><span style="color:${d.s.color}">●</span> ${d.s.name}`:'')+
-      (level!=='day'?'<br><span class="m">Klick: in diesen Zeitraum zoomen</span>':'');
+      (level!=='day'?'<br><span class="m">Click to zoom into this range</span>':'');
   }
   function showTip(d){ tip.innerHTML=describe(d); tip.style.display='block';
     const tw=tip.offsetWidth, th=tip.offsetHeight; let lx=d.cx+d.r+8; if(lx+tw>W) lx=d.cx-d.r-8-tw;
@@ -331,7 +339,8 @@ export function renderBubbleTimeline(container, options){
   prepare(); draw();
 
   return {
-    update(p){ const keep = p.keepView ? view.slice() : null; Object.assign(o,p); prepare(); if(keep) clampView(keep[0],keep[1]); draw(); },
+    update(p){ const keep = p.keepView ? view.slice() : null; Object.assign(o,p); prepare();
+      if (keep && keep[1] > S.full[0] && keep[0] < S.full[1]) clampView(keep[0], keep[1]); draw(); },
     setView(from,to){ setView(toIdx(from), toIdx(to)+1); },
     reset(){ setView(S.full[0],S.full[1]); },
     getView(){ return {from:iso(Math.ceil(view[0])), to:iso(Math.floor(view[1])-1)}; },

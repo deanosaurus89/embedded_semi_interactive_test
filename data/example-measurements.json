@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "example",
-  "description": "Beispieldaten ohne DataLoop-Anbindung. measurements ist je Merkmal zeitlich aufsteigend (ältestes Teil zuerst). Ein späterer Export kann dieselbe Struktur ersetzen: id, name, unit, nominal, usl, lsl, measurements[{pieceId, value, timestamp?}]. defaultAnchor ist optional und liegt im OBJ-Koordinatensystem (mm).",
+  "description": "Sample data without a DataLoop connection. measurements are oldest-first per feature. A later export can replace this file with the same structure: id, name, unit, nominal, usl, lsl, measurements[{pieceId, value, timestamp?}]. defaultAnchor is optional and uses the OBJ coordinate system (mm).",
   "part": {
     "id": "milkyway",
     "name": "Milkyway"
@@ -9,7 +9,8 @@
   "characteristics": [
     {
       "id": "zyl-a-dm",
-      "name": "Bezug Zylinder A – Durchmesser",
+      "name": "Datum cylinder A diameter",
+      "type": "Cylinder",
       "unit": "mm",
       "nominal": 48.0,
       "usl": 48.04,
@@ -324,7 +325,8 @@
     },
     {
       "id": "planlauf-deckel",
-      "name": "Planlauf Deckelfläche",
+      "name": "Cover face runout",
+      "type": "Surface",
       "unit": "mm",
       "nominal": 0.0,
       "usl": 0.05,
@@ -639,7 +641,8 @@
     },
     {
       "id": "pos-bohrung-b",
-      "name": "Position Bohrung B",
+      "name": "Hole B position",
+      "type": "Position",
       "unit": "mm",
       "nominal": 0.0,
       "usl": 0.2,
@@ -954,7 +957,8 @@
     },
     {
       "id": "abstand-anschraub",
-      "name": "Abstand Anschraubfläche",
+      "name": "Bolt face distance",
+      "type": "Distance",
       "unit": "mm",
       "nominal": 125.0,
       "usl": 125.1,
@@ -1269,7 +1273,8 @@
     },
     {
       "id": "ebenheit-dichtung",
-      "name": "Ebenheit Dichtfläche",
+      "name": "Seal face flatness",
+      "type": "Plane",
       "unit": "mm",
       "nominal": 0.0,
       "usl": 0.03,
@@ -1584,7 +1589,8 @@
     },
     {
       "id": "rundheit-lager",
-      "name": "Rundheit Lagerzapfen",
+      "name": "Journal roundness",
+      "type": "Circle",
       "unit": "mm",
       "nominal": 0.0,
       "usl": 0.015,

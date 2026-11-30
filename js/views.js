@@ -6,7 +6,7 @@ export function viewNameOk(name) {
 
 export function viewDocument(source) {
   const name = String(source?.name || "").trim();
-  if (!viewNameOk(name)) throw new Error("Ansichtsname: Buchstaben, Ziffern, - und _.");
+  if (!viewNameOk(name)) throw new Error("View name: letters, digits, - and _.");
   return {
     schemaVersion: 2,
     name,

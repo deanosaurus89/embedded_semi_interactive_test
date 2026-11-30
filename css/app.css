@@ -173,6 +173,12 @@ button, select { font: inherit; }
 }
 
 #view:active { cursor: grabbing; }
+#snap-hover { position: fixed; z-index: 30; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #1d4ed8; border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 0 0 5px rgba(37, 99, 235, .35); pointer-events: none; }
+#snap-hover::before, #snap-hover::after { content: ""; position: absolute; background: #1d4ed8; }
+#snap-hover::before { left: 12px; top: 4px; width: 2px; height: 18px; }
+#snap-hover::after { top: 12px; left: 4px; width: 18px; height: 2px; }
+body.is-editing #view { cursor: crosshair; }
+body.is-editing #view:active { cursor: crosshair; }
 #navcube {
   position: absolute;
   left: 12px;
@@ -265,7 +271,7 @@ body.is-editing .flag.is-unassigned {
   border-color: #8b95a3;
 }
 body.is-editing .flag.is-unassigned::after {
-  content: "nicht zugeordnet";
+  content: "not anchored";
   display: block;
   margin-top: 4px;
   color: #6b7280;

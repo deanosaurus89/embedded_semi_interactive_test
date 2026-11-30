@@ -113,7 +113,7 @@ await page.screenshot({ path: path.join(shots, "wizard-projekt.png") });
 await page.evaluate(() => [...document.querySelectorAll("#project-results button")].find((node) => node.textContent.includes("Projekt Alpha")).click());
 await page.waitForSelector("#template-results button");
 const templateText = await page.$eval("#template-results", (el) => el.textContent);
-if (!templateText.includes("Stand B") || !templateText.includes("4 Teile")) throw new Error(`Vorlage fehlt: ${templateText}`);
+if (!templateText.includes("Stand B") || !templateText.includes("4 parts")) throw new Error(`Vorlage fehlt: ${templateText}`);
 await page.screenshot({ path: path.join(shots, "wizard-vorlage.png") });
 await page.click("[data-wizard-step=search]");
 await page.evaluate(() => [...document.querySelectorAll("#project-results button")].find((node) => node.textContent.includes("Projekt Beta")).click());
@@ -124,7 +124,7 @@ await page.screenshot({ path: path.join(shots, "wizard-teil.png") });
 await page.click("#piece-results button");
 await page.waitForSelector("#model-results .warn");
 const modelText = await page.$eval("#model-results", (el) => el.textContent);
-if (!modelText.includes("Gehaeuse.prt") || !modelText.includes("Deckel Kopie.prt") || !modelText.includes("gleiche Datei") || !modelText.includes("über 50 MB")) {
+if (!modelText.includes("Gehaeuse.prt") || !modelText.includes("Deckel Kopie.prt") || !modelText.includes("same file") || !modelText.includes("over 50 MB")) {
   throw new Error(`Modelle falsch: ${modelText}`);
 }
 await page.screenshot({ path: path.join(shots, "wizard-modelle.png") });

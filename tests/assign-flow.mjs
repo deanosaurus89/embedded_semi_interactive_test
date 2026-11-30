@@ -110,7 +110,7 @@ await page.click("#prepare");
 await page.waitForSelector("#assign-step");
 const step = await page.$eval("#assign-step", (el) => el.textContent);
 const name = await page.$eval("#assign-name", (el) => el.textContent);
-if (!step.includes("1 von 2") || !name.includes("Langloch 1 / Mating Length 1")) throw new Error(`Zuordnung falsch ${step} ${name}`);
+if (!step.includes("1 of 2") || !name.includes("Langloch 1 / Mating Length 1")) throw new Error(`Zuordnung falsch ${step} ${name}`);
 await page.click("#mode-view");
 await page.waitForFunction(() => {
   const node = document.getElementById("timeline-total");

@@ -131,10 +131,10 @@ export function startWizard({ apply, previewModels, onStep }) {
 function showPanel(name) {
   els.root.hidden = false;
   const titles = {
-    search: "Projekt suchen",
-    choice: "Teilevorlage wählen",
-    models: "Referenzobjekt wählen",
-    controls: "Merkmale auswählen",
+    search: "Find a project",
+    choice: "Choose a template",
+    models: "Choose a reference",
+    controls: "Choose features",
   };
   if (els.title && titles[name]) els.title.textContent = titles[name];
   if (name !== "models") {
@@ -170,7 +170,7 @@ async function api(path, options) {
   } catch {
     body = null;
   }
-  if (!response.ok) throw new Error(body?.error || `Anfrage fehlgeschlagen (${response.status})`);
+  if (!response.ok) throw new Error(body?.error || `Request failed (${response.status})`);
   return body;
 }
 
@@ -179,7 +179,7 @@ async function loadSettings() {
   els.server.value = settings.server || "";
   els.poll.value = String(settings.pollSeconds || 60);
   els.token.value = "";
-  els.token.placeholder = settings.tokenSet ? "Token ist gespeichert" : "Personal Access Token";
+  els.token.placeholder = settings.tokenSet ? "Token is saved" : "Personal access token";
 }
 
 async function saveSettings() {
@@ -197,7 +197,7 @@ async function saveSettings() {
   els.token.value = "";
   await loadSettings();
   els.error.hidden = false;
-  els.error.textContent = "Einstellungen gespeichert.";
+  els.error.textContent = "Settings saved.";
 }
 
 async function searchProjects() {
@@ -221,7 +221,7 @@ async function searchProjects() {
   }
   if (!page.items?.length) {
     const item = document.createElement("li");
-    item.textContent = "Kein Projekt.";
+    item.textContent = "No project.";
     els.projects.append(item);
   }
   els.more.hidden = picked.skip + (page.items || []).length >= picked.total;
@@ -240,7 +240,7 @@ async function chooseProject(project) {
   els.pieceSearch.hidden = list.length > 0;
   els.showPieces.hidden = list.length === 0;
   if (!list.length) {
-    els.choiceTitle.textContent = `${project.name}: keine Teilevorlage. Es gelten später nur Teile dieses Projekts ohne Vorlage, deren Kontroll-UUIDs genau dem gewählten Teil entsprechen.`;
+    els.choiceTitle.textContent = `${project.name}: no part template. Live data will use only parts of this project that have no template and the same control ids as the chosen part.`;
     showPanel("choice");
     await loadPieces();
     return;
@@ -248,7 +248,7 @@ async function chooseProject(project) {
   for (const template of list) {
     const button = document.createElement("button");
     button.type = "button";
-    button.innerHTML = `<span>${escapeHtml(template.name)}</span><span class="meta">${Number(template.pieceCount) || 0} Teile</span>`;
+    button.innerHTML = `<span>${escapeHtml(template.name)}</span><span class="meta">${Number(template.pieceCount) || 0} parts</span>`;
     button.addEventListener("click", () => chooseTemplate(template).catch((error) => fail(error)));
     const item = document.createElement("li");
     item.append(button);
@@ -259,7 +259,7 @@ async function chooseProject(project) {
 
 async function loadPieces() {
   clearError();
-  if (picked.project) els.choiceTitle.textContent = `${picked.project.name}: Teile ohne Vorlage. Live-Daten nutzen nur Teile mit genau denselben Kontroll-UUIDs.`;
+  if (picked.project) els.choiceTitle.textContent = `${picked.project.name}: parts without a template. Live data uses only parts with the same control ids.`;
   els.pieceSearch.hidden = false;
   const params = new URLSearchParams();
   params.set("unlinked", "1");
@@ -279,7 +279,7 @@ async function loadPieces() {
   }
   if (!list.length) {
     const item = document.createElement("li");
-    item.textContent = "Kein Teil ohne Vorlage.";
+    item.textContent = "No part without a template.";
     els.pieces.append(item);
   }
   showPanel("choice");
@@ -288,7 +288,7 @@ async function loadPieces() {
 async function chooseTemplate(template) {
   picked.template = template;
   picked.piece = template.samplePieceId ? { id: template.samplePieceId, name: template.name } : null;
-  if (!template.samplePieceId) throw new Error("Diese Vorlage hat kein Teil, daher kein Referenzobjekt.");
+  if (!template.samplePieceId) throw new Error("This template has no part, so there is no reference object.");
   await showModels(template.samplePieceId);
 }
 
@@ -322,9 +322,9 @@ async function showModels(pieceId) {
     });
     const text = document.createElement("span");
     const notes = [formatBytes(model.sizeBytes)];
-    if (duplicate) notes.push("gleiche Datei");
-    if (huge) notes.push("über 300 MB, Bestätigung nötig");
-    else if (large) notes.push("über 50 MB");
+    if (duplicate) notes.push("same file");
+    if (huge) notes.push("over 300 MB, confirmation required");
+    else if (large) notes.push("over 50 MB");
     text.innerHTML = `<span class="t">${escapeHtml(model.name)}</span> <span class="${large ? "meta warn" : "meta"}">${escapeHtml(notes.filter(Boolean).join(" · "))}</span>`;
     const status = document.createElement("span");
     status.className = "loaded-tag";
@@ -336,7 +336,7 @@ async function showModels(pieceId) {
   }
   if (!picked.models.length) {
     const item = document.createElement("li");
-    item.textContent = "Keine Referenzobjekte.";
+    item.textContent = "No reference objects.";
     els.models.append(item);
   }
   showPanel("models");
@@ -350,7 +350,7 @@ function markLoaded(models) {
     if (!tag) continue;
     const on = box.checked && hashes.has(box.dataset.hash);
     tag.hidden = !on;
-    tag.textContent = on ? "im 3D" : "";
+    tag.textContent = on ? "in 3D" : "";
   }
 }
 
@@ -373,7 +373,7 @@ async function previewNow() {
     if (!bar) return;
     bar.hidden = false;
     const pct = info.total ? Math.min(100, Math.round((info.got / info.total) * 100)) : 0;
-    if (label) label.textContent = info.total ? `${info.name}: ${pct}%` : `${info.name} wird geladen …`;
+    if (label) label.textContent = info.total ? `${info.name}: ${pct}%` : `Loading ${info.name} …`;
     if (fill && fill.tagName === "I") fill.style.width = info.total ? `${pct}%` : "40%";
   });
   if (token !== previewToken) return;
@@ -384,7 +384,7 @@ async function previewNow() {
     const toast = document.getElementById("toast");
     if (toast) {
       toast.hidden = false;
-      toast.textContent = `${models[models.length - 1].name} geladen`;
+      toast.textContent = `${models[models.length - 1].name} loaded`;
       clearTimeout(loadedToast);
       loadedToast = setTimeout(() => { toast.hidden = true; }, 2200);
     }
@@ -394,7 +394,7 @@ async function previewNow() {
 function confirmHuge(models) {
   const huge = models.filter((model) => Number(model.sizeBytes) > HUGE_BYTES);
   if (!huge.length) return true;
-  return window.confirm(`${huge.map((model) => model.name).join(", ")} ist größer als 300 MB. In dieser Vorbereitung trotzdem laden?`);
+  return window.confirm(`${huge.map((model) => model.name).join(", ")} is larger than 300 MB. Load it in this setup anyway?`);
 }
 
 function selectedRecords() {
@@ -405,8 +405,8 @@ function selectedRecords() {
 async function openControls() {
   clearError();
   const selected = selectedRecords();
-  if (!selected.length) throw new Error("Mindestens ein Referenzobjekt auswählen.");
-  if (!confirmHuge(selected)) throw new Error("Großes Modell nicht bestätigt.");
+  if (!selected.length) throw new Error("Select at least one reference object.");
+  if (!confirmHuge(selected)) throw new Error("Large model was not confirmed.");
   const params = new URLSearchParams();
   if (picked.template?.id) params.set("templateId", picked.template.id);
   else params.set("pieceId", picked.piece.id);
@@ -430,7 +430,7 @@ function renderControls(controls) {
       const chosen = els.controls.querySelectorAll("input:checked").length;
       if (chosen > cap) {
         box.checked = false;
-        fail(new Error(cap === 10 ? "Höchstens 10 Merkmale. Kleine Beschriftungen erlaubt 20." : "Höchstens 20 Merkmale."));
+        fail(new Error(cap === 10 ? "At most 10 features. Small labels allow 20." : "At most 20 features."));
       }
       updateCap();
     });
@@ -454,7 +454,7 @@ function renderControls(controls) {
   }
   if (!count) {
     const item = document.createElement("li");
-    item.textContent = "Keine Merkmale.";
+    item.textContent = "No features.";
     els.controls.append(item);
   }
   updateCap();
@@ -492,11 +492,11 @@ async function finish() {
   clearError();
   const models = selectedRecords();
   const controls = selectedControls();
-  if (!confirmHuge(models)) throw new Error("Großes Modell nicht bestätigt.");
+  if (!confirmHuge(models)) throw new Error("Large model was not confirmed.");
   const cap = labelCap(els.small.checked);
-  if (!models.length) throw new Error("Mindestens ein Referenzobjekt auswählen.");
-  if (!controls.length) throw new Error("Mindestens ein Merkmal auswählen.");
-  if (controls.length > cap) throw new Error(`Höchstens ${cap} Merkmale.`);
+  if (!models.length) throw new Error("Select at least one reference object.");
+  if (!controls.length) throw new Error("Select at least one feature.");
+  if (controls.length > cap) throw new Error(`At most ${cap} features.`);
   await onApply({
     project: picked.project,
     template: picked.template,

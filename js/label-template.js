@@ -79,16 +79,16 @@ export function renderFlag(characteristic, samples, template) {
   let valueRow = "";
   if (template.showLastValue) {
     if (!last) {
-      valueRow = `<p class="flag-meta">Keine Istwerte</p>`;
+      valueRow = `<p class="flag-meta">No values</p>`;
     } else {
       const cls = lastOut ? "oot" : "ok";
       const title = sampleTitle(last, fmt, characteristic.unit);
-      valueRow = `<div class="flag-ist"><span class="k">Ist</span><span class="v ${cls}" title="${escapeHtml(title)}">${fmt.format(last.value)}</span>${template.showUnit ? `<span class="u">${escapeHtml(characteristic.unit)}</span>` : ""}</div>`;
+      valueRow = `<div class="flag-ist"><span class="k">Value</span><span class="v ${cls}" title="${escapeHtml(title)}">${fmt.format(last.value)}</span>${template.showUnit ? `<span class="u">${escapeHtml(characteristic.unit)}</span>` : ""}</div>`;
     }
   }
 
   const limits = [];
-  if (template.showNominal) limits.push(`<span>Nenn ${fmt.format(characteristic.nominal)}</span>`);
+  if (template.showNominal) limits.push(`<span>Nom ${fmt.format(characteristic.nominal)}</span>`);
   if (template.showLimits) {
     limits.push(`<span class="limit">USL ${fmt.format(characteristic.usl)}</span>`);
     limits.push(`<span class="limit">LSL ${fmt.format(characteristic.lsl)}</span>`);
@@ -103,13 +103,13 @@ export function renderFlag(characteristic, samples, template) {
   const legend = template.chart === "values" || missing ? "" : legendRow(template);
   const metaBits = [];
   if (!missing) metaBits.push(`n = ${stats.count}`);
-  if (!missing && template.showMean && stats.mean != null) metaBits.push(`Mittel ${fmt.format(stats.mean)}`);
+  if (!missing && template.showMean && stats.mean != null) metaBits.push(`Mean ${fmt.format(stats.mean)}`);
   if (!missing && template.showCpk) {
     metaBits.push(`Cp ${stats.cp == null ? "–" : fmtIndex.format(stats.cp)}`);
     metaBits.push(`Cpk ${stats.cpk == null ? "–" : fmtIndex.format(stats.cpk)}`);
   }
   if (!missing) {
-    metaBits.push(stats.outCount === 0 ? "in Toleranz" : `${stats.outCount} außer Toleranz`);
+    metaBits.push(stats.outCount === 0 ? "in tolerance" : `${stats.outCount} out of tolerance`);
   }
   const meta = metaBits.length ? `<p class="flag-meta">${metaBits.join(" · ")}</p>` : "";
 
@@ -122,14 +122,14 @@ export function renderFlag(characteristic, samples, template) {
 }
 
 function numberFormat(decimals) {
-  return new Intl.NumberFormat("de-DE", {
+  return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
 }
 
 function sampleTitle(sample, fmt, unit) {
-  const name = sample.pieceName || sample.pieceId || "Teil";
+  const name = sample.pieceName || sample.pieceId || "Part";
   const when = sample.timestamp ? ` · ${sample.timestamp}` : "";
   const verdict = sample.test ? ` · ${sample.test}` : "";
   return `${name}: ${fmt.format(sample.value)} ${unit}${when}${verdict}`;
@@ -242,7 +242,7 @@ function barChart(characteristic, samples, template, stats, fmt) {
 
 function valuesBlock(stats, fmt, fmtIndex, template) {
   const rows = [];
-  if (template.showMean && stats.mean != null) rows.push(`<span>Mittel ${fmt.format(stats.mean)}</span>`);
+  if (template.showMean && stats.mean != null) rows.push(`<span>Mean ${fmt.format(stats.mean)}</span>`);
   if (template.showSigma && stats.sigma != null) rows.push(`<span>σ ${fmt.format(stats.sigma)}</span>`);
   if (template.showCpk) {
     rows.push(`<span>Cp ${stats.cp == null ? "–" : fmtIndex.format(stats.cp)}</span>`);
@@ -252,14 +252,14 @@ function valuesBlock(stats, fmt, fmtIndex, template) {
 }
 
 function svgWrap(characteristic, count, outCount, width, height, body) {
-  const label = `${characteristic.name}: ${count} Istwerte, ${outCount} außer Toleranz`;
+  const label = `${characteristic.name}: ${count} values, ${outCount} out of tolerance`;
   return `<svg class="spark" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(label)}" data-n="${count}" data-oot="${outCount}">${body}</svg>`;
 }
 
 function legendRow(template) {
-  const items = [`<span class="series"><i></i>Ist</span>`];
-  if (template.showNominal) items.push(`<span class="nominal"><i></i>Nenn</span>`);
-  if (template.showMean) items.push(`<span class="mean"><i></i>Mittel</span>`);
+  const items = [`<span class="series"><i></i>Value</span>`];
+  if (template.showNominal) items.push(`<span class="nominal"><i></i>Nom</span>`);
+  if (template.showMean) items.push(`<span class="mean"><i></i>Mean</span>`);
   if (template.showLimits) items.push(`<span class="limit"><i></i>USL/LSL</span>`);
   if (template.showSigma) items.push(`<span class="sigma"><i></i>±3σ</span>`);
   return `<p class="legend" aria-hidden="true">${items.join("")}</p>`;
