@@ -42,6 +42,19 @@ export function lastParts(series, count) {
 }
 
 
+export function trailingSpan(pairs, target) {
+  const need = Math.max(1, Number(target) || 1);
+  let sum = 0;
+  let start = pairs.length ? pairs[pairs.length - 1][0] : 0;
+  const end = pairs.length ? pairs[pairs.length - 1][0] + 1 : 1;
+  for (let i = pairs.length - 1; i >= 0; i -= 1) {
+    sum += Number(pairs[i][1]) || 0;
+    start = pairs[i][0];
+    if (sum >= need) break;
+  }
+  return { start, end, parts: sum, days: Math.max(1, end - start) };
+}
+
 export function renderBubbleTimeline(container, options){
   ensureStyle();
   const DAY = 864e5;
@@ -121,6 +134,10 @@ export function renderBubbleTimeline(container, options){
     }
     S = {series, full, levels, total, dLo:dLo0, dHi:dHi0, hl: o.highlight ? [toIdx(o.highlight.from), toIdx(o.highlight.to)+1] : null};
     view = full.slice();
+    const wide = trailingSpan(dayPairs(), Math.min(200, total || 200));
+    if (total > 200) {
+      view = [Math.max(full[0], wide.start - 0.4), Math.min(full[1], wide.end + 0.4)];
+    }
     // Farblegende
     $('.bt-cols').innerHTML = series.length>1 ? series.map(s=>`<span><i style="background:${s.color}"></i>${s.name}</span>`).join('') : '';
   }
@@ -271,8 +288,16 @@ export function renderBubbleTimeline(container, options){
     $('.bt-reset').disabled = isFull; $('.bt-reset').style.opacity = isFull ? 0.45 : 1;
   }
 
+  function dayPairs(){
+    const map = new Map();
+    S.series.forEach((s) => s.days.forEach((n, i) => map.set(i, (map.get(i) || 0) + n)));
+    return [...map.keys()].sort((a, b) => a - b).map((key) => [key, map.get(key)]);
+  }
   function clampView(a,b){
-    const fs=S.full[1]-S.full[0]; let span=Math.max(Math.min(b-a,fs),Math.min(o.minSpanDays,fs));
+    const fs=S.full[1]-S.full[0];
+    const tight = trailingSpan(dayPairs(), Math.min(50, S.total || 50));
+    const minDays = Math.min(fs, Math.max(1, tight.days));
+    let span=Math.max(Math.min(b-a,fs),minDays);
     let c=(a+b)/2; a=c-span/2; b=c+span/2;
     if(a<S.full[0]){ b+=S.full[0]-a; a=S.full[0]; } if(b>S.full[1]){ a-=b-S.full[1]; b=S.full[1]; }
     view=[a,b];

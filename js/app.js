@@ -27,7 +27,7 @@ import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
-const PAGE_VERSION = "1.4.0";
+const PAGE_VERSION = "1.4.1";
 const HELPER_ORIGIN = "http://localhost:8765";
 
 function helperOrigin() {
@@ -580,6 +580,7 @@ function acceptData(data, info) {
   state.data = data;
   state.dataMode = info.mode;
   const templateId = info.mode === "live" ? data.part?.template?.id || "" : "";
+  const previousTemplate = state.layoutTemplateId;
   const templateChanged = info.mode === "live" && templateId !== state.layoutTemplateId;
   if (info.mode === "live" && (info.initial || info.switched || templateChanged)) {
     state.layoutTemplateId = templateId;
@@ -590,10 +591,21 @@ function acceptData(data, info) {
       ? Number(state.liveInterval)
       : (state.published?.refreshSeconds || base.refreshSeconds);
     base.camera = draft?.camera || null;
-    state.saved = clone(draft || base);
+    const changedTemplate = Boolean(previousTemplate) && Boolean(templateId) && previousTemplate !== templateId;
+    if (changedTemplate) {
+      state.saved = clone(base);
+      state.usingDraft = false;
+      state.picks = [];
+      state.preview = null;
+      state.triangles = [];
+      state.draftPoints = [];
+      state.geometryLocked = false;
+    } else {
+      state.saved = clone(draft || base);
+      state.usingDraft = Boolean(draft);
+    }
     state.setup = clone(state.saved);
     adoptLivePlacements();
-    state.usingDraft = Boolean(draft);
     cameraIsSaved = Boolean(state.setup.camera);
     document.body.dataset.ready = document.body.dataset.ready || "pending";
     renderFlags();
@@ -710,13 +722,31 @@ function bindUi() {
   });
   document.getElementById("size-seg")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-size]");
-    if (!button || !state.selectedId) return;
-    const placement = state.setup?.placements?.[state.selectedId];
+    if (!button || !state.setup) return;
+    if (!state.selectedId) state.selectedId = Object.keys(state.setup.placements || {})[0] || null;
+    if (!state.selectedId) return;
+    const placement = state.setup.placements?.[state.selectedId];
     if (placement) placement.labelSize = button.dataset.size;
-    if (state.setup?.labelTemplate) state.setup.labelTemplate.size = button.dataset.size;
+    if (state.setup.labelTemplate) state.setup.labelTemplate.size = button.dataset.size;
     markDirty();
     refreshFlagContents();
     syncDock();
+  });
+  document.getElementById("clear-features")?.addEventListener("click", () => {
+    const dialog = document.getElementById("clear-dialog");
+    if (dialog) dialog.hidden = false;
+  });
+  document.getElementById("clear-cancel")?.addEventListener("click", () => {
+    const dialog = document.getElementById("clear-dialog");
+    if (dialog) dialog.hidden = true;
+  });
+  document.getElementById("clear-dialog")?.addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) event.currentTarget.hidden = true;
+  });
+  document.getElementById("clear-confirm")?.addEventListener("click", () => {
+    const dialog = document.getElementById("clear-dialog");
+    if (dialog) dialog.hidden = true;
+    clearAllFeatures();
   });
   if (els.assignConfirm) els.assignConfirm.addEventListener("click", () => confirmMerkmal());
   if (els.timelineHide) els.timelineHide.addEventListener("click", () => setHistCollapsed(true));
@@ -1534,7 +1564,7 @@ function endPickModes() {
   state.reconnect = false;
   state.editPoints = false;
   pointerDown = null;
-  document.body.classList.remove("is-editing", "is-picking");
+  document.body.classList.remove("is-editing", "is-picking", "is-brushing");
   const brush = document.getElementById("brush-ring");
   if (brush) brush.hidden = true;
   const snap = document.getElementById("snap-hover");
@@ -1577,6 +1607,40 @@ function showViewMode() {
   updateLeaders();
   renderHistogram();
   resizeRenderer();
+}
+
+function clearAllFeatures() {
+  if (!state.setup) {
+    toast("Nothing to clear yet.");
+    return;
+  }
+  state.setup.geometries = [];
+  for (const placement of Object.values(state.setup.placements || {})) {
+    placement.anchor = null;
+    placement.flag = null;
+    placement.pendingFoot = null;
+  }
+  state.picks = [];
+  state.preview = null;
+  state.triangles = [];
+  state.draftPoints = [];
+  state.selectedGeometryId = null;
+  state.geometryLocked = false;
+  state.editPoints = false;
+  state.brushPainting = false;
+  resetPicks();
+  rebuildGeometries();
+  renderFlags();
+  updateLeaders();
+  syncEditor();
+  markDirty();
+  try {
+    writeDraft(state.setup);
+    state.saved = clone(state.setup);
+  } catch {
+    /* the screen is already clear; the next Finish reports a save error */
+  }
+  toast("All features cleared.");
 }
 
 function finishEdit() {
@@ -1625,7 +1689,7 @@ function discardEdit() {
   state.selectedGeometryId = null;
   cameraIsSaved = Boolean(state.setup.camera);
   if (state.setup.camera) applyCamera(state.setup.camera);
-  document.body.classList.remove("is-editing", "is-picking");
+  document.body.classList.remove("is-editing", "is-picking", "is-brushing");
   els.editor.hidden = true;
   state.viewLocked = true;
   state.reconnect = false;
@@ -1667,7 +1731,7 @@ function onResetClick() {
   state.draftPoints = [];
   state.selectedGeometryId = null;
   cameraIsSaved = Boolean(state.setup.camera);
-  document.body.classList.remove("is-editing", "is-picking");
+  document.body.classList.remove("is-editing", "is-picking", "is-brushing");
   els.editor.hidden = true;
   state.viewLocked = true;
   state.reconnect = false;
@@ -3111,6 +3175,12 @@ function probeApi() {
     placementCount() {
       return Object.keys(state.setup?.placements || {}).length;
     },
+    geometryCount() {
+      return state.setup?.geometries?.length || 0;
+    },
+    anchored() {
+      return Object.values(state.setup?.placements || {}).filter((item) => item?.anchor).length;
+    },
     locked() {
       return state.viewLocked;
     },
@@ -3864,6 +3934,9 @@ function acceptLive(data) {
   state.dataMode = "live";
   refreshFlagContents();
   updateStand(data, Boolean(data.stale));
+  if (data.loadNote) showLoadNote(data.loadNote);
+  else if (data.stale) showLoadNote("Showing the last saved data. The latest load failed.");
+  else showLoadNote("");
   syncChrome();
   updateLeaders();
 }
@@ -3872,15 +3945,48 @@ function pollLiveNow() {
   return tickLive();
 }
 
+function showLoadNote(text) {
+  let note = document.getElementById("load-note");
+  if (!note) {
+    note = document.createElement("p");
+    note.id = "load-note";
+    note.className = "version-banner";
+    const banner = document.getElementById("version-banner");
+    if (banner?.parentElement) banner.insertAdjacentElement("afterend", note);
+    else document.getElementById("app")?.prepend(note);
+  }
+  const message = String(text || "").trim();
+  note.hidden = !message;
+  note.textContent = message;
+}
+
 async function tickLive() {
   try {
     const response = await fetch(liveSelectionUrl(), { cache: "no-store" });
-    if (!response.ok) throw new Error(String(response.status));
-    const raw = await response.json();
+    const text = await response.text();
+    let raw = null;
+    try {
+      raw = text ? JSON.parse(text) : null;
+    } catch {
+      raw = null;
+    }
+    if (!response.ok) {
+      const reason = raw?.error || (text && text.length < 180 ? text : "") || `HTTP ${response.status}`;
+      showLoadNote(`Data did not load: ${reason}`);
+      updateStand(state.data, true);
+      return;
+    }
+    if (!raw || !Array.isArray(raw.characteristics)) {
+      showLoadNote("Data did not load: the response was not a measurement list.");
+      updateStand(state.data, true);
+      return;
+    }
     const data = normalizeMeasurements(raw);
     data.stale = Boolean(raw.stale);
+    data.loadNote = raw.loadNote ? String(raw.loadNote) : "";
     acceptLive(data);
-  } catch {
+  } catch (error) {
+    showLoadNote(`Data did not load: ${error?.message || "network error"}`);
     updateStand(state.data, true);
   }
 }
@@ -4222,7 +4328,7 @@ async function loadNamedView(name) {
   } else if (state.model) frameModel(state.model, null);
   state.viewLocked = true;
   state.edit = false;
-  document.body.classList.remove("is-editing", "is-picking");
+  document.body.classList.remove("is-editing", "is-picking", "is-brushing");
   if (els.wizard) els.wizard.hidden = true;
   if (els.editor) els.editor.hidden = true;
   syncViewLock();
@@ -4578,8 +4684,10 @@ function syncDock() {
     setStatus("Geometry is ready. Set the annotation foot, then Confirm & next.");
   }
   if (!ready) state.focusAnnotation = "";
-  const picking = Boolean(state.edit) && !state.geometryLocked;
+  const brushing = Boolean(state.edit) && !state.geometryLocked && state.selectMethod === "brush" && (state.tool === "Ebene" || state.tool === "Surface");
+  const picking = Boolean(state.edit) && !state.geometryLocked && !brushing;
   document.body.classList.toggle("is-picking", picking);
+  document.body.classList.toggle("is-brushing", brushing);
   const typeSeg = document.getElementById("type-seg");
   if (typeSeg) typeSeg.hidden = state.anchorMode !== "geometry";
   const triTools = document.getElementById("triangle-tools");

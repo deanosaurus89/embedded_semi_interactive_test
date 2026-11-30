@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.4.0'
+$Script:Version = '1.4.1'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -17,6 +17,7 @@ $Script:PollSeconds = 60
 $Script:Www = ''
 $Script:Stop = $false
 $Script:SizeCache = @{}
+$Script:LoadNote = ''
 $Script:MockJson = $null
 $Script:MockSizes = $null
 $Script:MockCalls = 0
@@ -360,48 +361,99 @@ function Merge-Control($byId, $c) {
   $prevNamed = (As-Str $prev.objectName) -and (As-Str $prev.name)
   if ($named -and -not $prevNamed) { $byId[$id] = $c }
 }
+function Public-Error($err) {
+  $msg = ''
+  if ($null -ne $err) { $msg = [string]$err }
+  $msg = $msg -replace 'https?://\S+', 'server'
+  $msg = $msg -replace 'Bearer \S+', 'Bearer'
+  if ($msg.Length -gt 180) { $msg = $msg.Substring(0, 180) }
+  if (-not $msg) { $msg = 'Request failed' }
+  return $msg
+}
+function Add-FormNodes($dest, $node) {
+  if ($null -eq $node) { return }
+  if ($node -is [System.Array]) {
+    for ($i = 0; $i -lt $node.Count; $i++) { Add-FormNodes $dest $node[$i] }
+    return
+  }
+  if (($node -is [System.Collections.IList]) -and -not ($node -is [string])) {
+    for ($i = 0; $i -lt $node.Count; $i++) { Add-FormNodes $dest $node[$i] }
+    return
+  }
+  $walked = $false
+  if ((Has-Prop $node 'controls') -and $null -ne $node.controls) { Add-FormNodes $dest $node.controls; $walked = $true }
+  if ((Has-Prop $node 'objects') -and $null -ne $node.objects) { Add-FormNodes $dest $node.objects; $walked = $true }
+  if ((Has-Prop $node 'value') -and $null -ne $node.value) { Add-FormNodes $dest $node.value; $walked = $true }
+  if ($walked) { return }
+  $id = As-Str $node.id
+  if ($id) { [void]$dest.Add($node) }
+}
 function Get-NamedControls([string]$TemplateId, [string]$PieceId) {
   $items = New-List
-  if ($PieceId) {
-    $json = Invoke-DlGet (Build-Url '/Controls' @{ '$filter' = "inspectorPiece/id eq $PieceId" })
-    foreach ($c in (Get-Rows $json)) { [void]$items.Add((Convert-Control $c)) }
-    return @{ items = $items }
-  }
-  if (-not $TemplateId) { throw 'templateId oder pieceId fehlt' }
-  $form = Invoke-DlGet ((Get-ApiBase) + "/InspectorPieceTemplates/$TemplateId/Form")
+  $warning = ''
   $formIds = New-Object System.Collections.Generic.List[string]
-  $nodes = @()
-  if ($form -and $form.controls) { $nodes = @($form.controls) }
-  elseif ($form -and $form.value) { $nodes = @($form.value) }
-  foreach ($node in $nodes) {
-    if ($null -eq $node) { continue }
-    $id = As-Str $node.id
-    if ($id) { [void]$formIds.Add($id) }
+  $formOk = $false
+  if ($TemplateId) {
+    try {
+      $form = Invoke-DlGet ((Get-ApiBase) + "/InspectorPieceTemplates/$TemplateId/Form")
+      $nodes = New-List
+      Add-FormNodes $nodes $form
+      for ($i = 0; $i -lt $nodes.Count; $i++) {
+        $id = As-Str $nodes[$i].id
+        if ($id) { [void]$formIds.Add($id) }
+      }
+      $formOk = $true
+    } catch {
+      $warning = Public-Error $_.Exception.Message
+    }
   }
-  $sample = Invoke-DlGet (Build-Url '/InspectorPieces' @{ '$filter' = "inspectorPieceTemplate/id eq $TemplateId"; '$orderby' = 'creationDateUser desc'; '$top' = '20'; '$select' = 'id' })
+  if (-not $TemplateId -and -not $PieceId) { throw 'templateId or pieceId is missing' }
   $byId = @{}
-  foreach ($row in (Get-Rows $sample)) {
-    $complete = $true
-    if ($formIds.Count -gt 0) {
-      foreach ($id in $formIds) {
+  $pieceIds = New-List
+  if ($TemplateId -and $formOk) {
+    try {
+      $sample = Invoke-DlGet (Build-Url '/InspectorPieces' @{ '$filter' = "inspectorPieceTemplate/id eq $TemplateId"; '$orderby' = 'creationDateUser desc'; '$top' = '20'; '$select' = 'id' })
+      $batch = Get-Rows $sample
+      for ($i = 0; $i -lt $batch.Count; $i++) {
+        $id = As-Str $batch[$i].id
+        if ($id) { [void]$pieceIds.Add($id) }
+      }
+    } catch {
+      if (-not $warning) { $warning = Public-Error $_.Exception.Message }
+    }
+  }
+  if ($pieceIds.Count -eq 0 -and $PieceId) { [void]$pieceIds.Add($PieceId) }
+  for ($pi = 0; $pi -lt $pieceIds.Count; $pi++) {
+    $complete = $false
+    if ($formIds.Count -gt 0 -and $pi -gt 0) {
+      $complete = $true
+      for ($fi = 0; $fi -lt $formIds.Count; $fi++) {
+        $id = $formIds[$fi]
         if (-not $byId.ContainsKey($id)) { $complete = $false; break }
         $known = $byId[$id]
         if (-not ((As-Str $known.objectName) -and (As-Str $known.name))) { $complete = $false; break }
       }
     }
-    if ($complete -and $formIds.Count -gt 0) { break }
-    $controls = Invoke-DlGet (Build-Url '/Controls' @{ '$filter' = "inspectorPiece/id eq $(As-Str $row.id)" })
-    foreach ($c in (Get-Rows $controls)) { Merge-Control $byId $c }
+    if ($complete) { break }
+    try {
+      $controls = Invoke-DlGet (Build-Url '/Controls' @{ '$filter' = "inspectorPiece/id eq $($pieceIds[$pi])" })
+      $batch = Get-Rows $controls
+      for ($i = 0; $i -lt $batch.Count; $i++) { if ($null -ne $batch[$i]) { Merge-Control $byId $batch[$i] } }
+    } catch {
+      if (-not $warning) { $warning = Public-Error $_.Exception.Message }
+    }
   }
   if ($formIds.Count -eq 0) {
     foreach ($key in @($byId.Keys)) { [void]$items.Add((Convert-Control $byId[$key])) }
   } else {
-    foreach ($id in $formIds) {
+    for ($fi = 0; $fi -lt $formIds.Count; $fi++) {
+      $id = $formIds[$fi]
       if ($byId.ContainsKey($id)) { [void]$items.Add((Convert-Control $byId[$id])) }
       else { [void]$items.Add(@{ id = $id; objectName = ''; name = ''; type = ''; nominal = $null; tolerances = @{ low = $null; up = $null }; label = (Control-Label '' '' $id) }) }
     }
   }
-  return @{ items = $items }
+  if ($items.Count -eq 0 -and $warning) { throw $warning }
+  return @{ items = $items; warning = $warning }
 }
 function Build-PieceFilter([string]$ProjectId, [string]$TemplateId, [string]$From, [string]$To) {
   $filter = "inspectorProject/id eq $ProjectId"
@@ -539,9 +591,20 @@ function Join-IdSet($controls) {
 }
 function Get-PieceControls([string]$PieceId) {
   $json = Invoke-DlGet (Build-Url '/Controls' @{ '$filter' = "inspectorPiece/id eq $PieceId" })
-  $rows = @()
-  foreach ($row in @(Get-Rows $json)) { $rows += $row }
+  $rows = New-List
+  $batch = Get-Rows $json
+  for ($i = 0; $i -lt $batch.Count; $i++) { if ($null -ne $batch[$i]) { [void]$rows.Add($batch[$i]) } }
   return ,$rows
+}
+function Measured-Number($value) {
+  if ($null -eq $value) { return $null }
+  if ($value -is [System.Array] -or (($value -is [System.Collections.IList]) -and -not ($value -is [string]))) { return $null }
+  if ($value -is [double] -or $value -is [int] -or $value -is [long] -or $value -is [decimal] -or $value -is [single]) { return [double]$value }
+  $text = As-Str $value
+  if (-not $text) { return $null }
+  $number = 0.0
+  if ([double]::TryParse($text, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$number)) { return $number }
+  return $null
 }
 function Limit-Of($c) {
   $low = 0.0; $up = 0.0
@@ -600,11 +663,56 @@ function Read-LiveCache([string]$Key) {
   $obj = (Read-Utf8Text $path) | ConvertFrom-Json
   return (Convert-ToMap $obj)
 }
+function Page-Pieces([string]$filter, [int]$want, [string]$select) {
+  if ($want -lt 1) { $want = 1 }
+  if ($want -gt 5000) { $want = 5000 }
+  $got = New-List
+  $skip = 0
+  $note = ''
+  $page = 50
+  $seen = @{}
+  for ($guard = 0; $guard -lt 120; $guard++) {
+    if ($got.Count -ge $want) { break }
+    $json = $null
+    try {
+      $json = Invoke-DlGet (Build-Url '/InspectorPieces' @{ '$filter' = $filter; '$orderby' = 'creationDateUser desc'; '$top' = [string]$page; '$skip' = [string]$skip; '$select' = $select })
+    } catch {
+      $note = Public-Error $_.Exception.Message
+      if ($got.Count -eq 0) { throw }
+      $note = "Loaded $($got.Count) of $want parts: $note"
+      break
+    }
+    $batch = Get-Rows $json
+    if ($batch.Count -lt 1) { break }
+    $first = As-Str $batch[0].id
+    if ($first -and $seen.ContainsKey($first)) {
+      $note = "Loaded $($got.Count) of $want parts: the server repeated a page."
+      break
+    }
+    if ($first) { $seen[$first] = $true }
+    $n = 0
+    for ($i = 0; $i -lt $batch.Count; $i++) {
+      if ($null -eq $batch[$i]) { continue }
+      [void]$got.Add($batch[$i])
+      $n++
+      if ($got.Count -ge $want) { break }
+    }
+    $link = ''
+    if ($json -and (Has-Prop $json '@odata.nextLink')) { $link = [string]$json.'@odata.nextLink' }
+    if ($n -lt 1) { break }
+    if ($got.Count -ge $want) { break }
+    if ($n -lt $page -and -not $link) { break }
+    $skip += $n
+  }
+  if (-not $note -and $got.Count -lt $want -and $got.Count -gt 0 -and $skip -ge 5000) { $note = "Stopped after $($got.Count) parts." }
+  return @{ rows = $got; note = $note }
+}
 function Get-LivePieceRows([string]$projectId, [string]$templateId, [string]$basisId, [int]$top, [string]$from, [string]$to) {
   if (-not [string]::IsNullOrEmpty($templateId)) {
     $filter = Build-PieceFilter $projectId $templateId $from $to
-    $json = Invoke-DlGet (Build-Url '/InspectorPieces' @{ '$filter' = $filter; '$orderby' = 'creationDateUser desc'; '$top' = [string]$top; '$select' = 'id,name,creationDateUser,userProperties' })
-    return (Get-Rows $json)
+    $page = Page-Pieces $filter $top 'id,name,creationDateUser,userProperties'
+    $Script:LoadNote = [string]$page.note
+    return ,$page.rows
   }
   # No template: same project, unlinked, same control UUID set.
   # If the chosen piece has snapshotHash, the piece must share that form snapshot too.
@@ -612,16 +720,22 @@ function Get-LivePieceRows([string]$projectId, [string]$templateId, [string]$bas
   $snap = As-Str $basis.snapshotHash
   $basisSet = Join-IdSet (Get-PieceControls $basisId)
   $filter = (Build-PieceFilter $projectId '' $from $to) + ' and inspectorPieceTemplate eq null'
-  $json = Invoke-DlGet (Build-Url '/InspectorPieces' @{ '$filter' = $filter; '$orderby' = 'creationDateUser desc'; '$top' = [string]$top; '$select' = 'id,name,creationDateUser,snapshotHash,userProperties' })
+  $page = Page-Pieces $filter $top 'id,name,creationDateUser,snapshotHash,userProperties'
+  $Script:LoadNote = [string]$page.note
   $kept = New-List
-  $listed = Get-Rows $json
-  foreach ($row in $listed) {
+  $listed = $page.rows
+  for ($i = 0; $i -lt $listed.Count; $i++) {
+    $row = $listed[$i]
+    if ($kept.Count -ge $top) { break }
     $rowSnap = As-Str $row.snapshotHash
     if ($snap.Length -gt 0 -and $rowSnap -cne $snap) { continue }
     $set = Join-IdSet (Get-PieceControls (As-Str $row.id))
     if ($set -ceq $basisSet) { [void]$kept.Add($row) }
   }
-  return @($kept.ToArray())
+  if ($kept.Count -lt $top -and $listed.Count -ge 50 -and -not $Script:LoadNote) {
+    $Script:LoadNote = "Loaded $($kept.Count) matching parts from $($listed.Count) listed."
+  }
+  return ,$kept
 }
 function Build-LiveDocument($q) {
   $view = $null
@@ -669,7 +783,8 @@ function Build-LiveDocument($q) {
   if ($q.Contains('to')) { $to = [string]$q['to'] }
   $allow = @{}
   foreach ($id in $ids) { $allow[$id] = $true }
-  $desc = @(Get-LivePieceRows $project $template $piece $top $from $to)
+  $Script:LoadNote = ''
+  $desc = Get-LivePieceRows $project $template $piece $top $from $to
   $ordered = New-List
   for ($i = $desc.Count - 1; $i -ge 0; $i--) { if ($null -ne $desc[$i]) { [void]$ordered.Add($desc[$i]) } }
   $chars = @{}
@@ -712,11 +827,12 @@ function Build-LiveDocument($q) {
       $measured = $null
       if ($null -ne $c.measured) { $measured = $c.measured }
       elseif ($null -ne $c.value) { $measured = $c.value }
-      elseif ($c.measurement) { $measured = $c.measurement.value }
-      if ($null -eq $measured) { continue }
+      elseif ($c.measurement -and -not ($c.measurement -is [System.Array])) { $measured = $c.measurement.value }
+      $number = Measured-Number $measured
+      if ($null -eq $number) { continue }
       $stamp = As-Str $c.measurementDateTime
       if (-not $stamp) { $stamp = As-Str $p.creationDateUser }
-      [void]$chars[$id].measurements.Add(@{ pieceId = $pieceId; pieceName = (As-Str $p.name); value = [double]$measured; timestamp = $stamp; creationDateUser = (As-Str $p.creationDateUser); userProperties = @{} })
+      [void]$chars[$id].measurements.Add(@{ pieceId = $pieceId; pieceName = (As-Str $p.name); value = $number; timestamp = $stamp; creationDateUser = (As-Str $p.creationDateUser); userProperties = @{} })
     }
   }
   $charOut = New-List
@@ -734,6 +850,7 @@ function Build-LiveDocument($q) {
     pieces = $pieceOut
     features = (New-List)
     characteristics = $charOut
+    loadNote = [string]$Script:LoadNote
   }
 }
 function Get-LiveResponse($q) {
@@ -1052,7 +1169,7 @@ function Start-ServerLoop {
       $ctx = $null
       try { $ctx = $listener.EndGetContext($async) } catch { continue }
       if (-not $ctx) { continue }
-      try { Handle-Request $ctx } catch { Write-Log $_.Exception.Message; try { Send-Json $ctx 500 @{ error = 'Fehler' } } catch {} }
+      try { Handle-Request $ctx } catch { $why = Public-Error $_.Exception.Message; Write-Log $why; try { Send-Json $ctx 500 @{ error = $why } } catch {} }
       finally { try { if ($ctx.Response) { $ctx.Response.OutputStream.Close() } } catch {} }
     } catch { Write-Log $_.Exception.Message }
   }
@@ -1175,6 +1292,15 @@ function Invoke-SelfTest {
   if ($named.items.Count -ne 2 -or $named.items[0].objectName -ne 'Objekt 1' -or $named.items[0].id -ne 'ctl-1') { throw 'Vorlagen-Merkmale falsch' }
   $loose = Get-NamedControls '' 'piece-loose'
   if ($loose.items.Count -ne 1 -or $loose.items[0].name -ne 'Ebenheit') { throw 'Teil-Merkmale falsch' }
+  $Script:MockJson = { param($Url)
+    if ($Url -match '/Form$') { return '[{"id":"ref-1","controls":[{"id":"ctl-a"},{"id":"ctl-b"}]},{"id":"ref-2","controls":[{"id":"ctl-c"}]},{"id":"ref-3","controls":[{"id":"ctl-d"}]},{"id":"ref-4","controls":[{"id":"ctl-e"}]}]' }
+    if ($Url -match 'InspectorPieces') { return '{"value":[{"id":"piece-multi"}]}' }
+    if ($Url -match '/Controls') { return '{"value":[{"id":"ctl-a","objectName":"Body","name":"Length","nominal":1,"measured":1.01},{"id":"ctl-b","objectName":"Body","name":"Width","nominal":2,"measured":2},{"id":"ctl-c","objectName":"Cover","name":"Flat","nominal":0,"measured":0.1},{"id":"ctl-d","objectName":"Pin","name":"Dia","nominal":5,"measured":5},{"id":"ctl-e","objectName":"Pin","name":"Pos","nominal":3,"measured":3}]}' }
+    return '{"value":[]}'
+  }
+  $multi = Get-NamedControls 'tpl-multi' 'piece-multi'
+  if ($multi.items.Count -ne 5) { throw 'Mehrere Referenzen: Merkmale fehlen' }
+  if ($multi.items[0].objectName -ne 'Body' -or $multi.items[4].name -ne 'Pos') { throw 'Mehrere Referenzen: Namen falsch' }
   $Script:MockJson = { param($Url) return (Get-TwoTemplateMock $Url) }
   $two = Get-PieceTemplates 'proj-two'
   if ($two.items.Count -ne 2) { throw 'Zwei Vorlagen erwartet' }
@@ -1205,7 +1331,7 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.4.0"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.4.1"') { throw "Version falsch: $body" }
   $listed = $Script:StaticFiles -join ','
   if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }

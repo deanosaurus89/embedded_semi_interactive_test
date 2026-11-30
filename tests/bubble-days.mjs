@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { dayIndex, lastParts } from "../js/bubble-timeline.js";
+import { dayIndex, lastParts, trailingSpan } from "../js/bubble-timeline.js";
 
 const fixture = JSON.parse(fs.readFileSync(new URL("./fixtures/timeline-one-day.json", import.meta.url)));
 const fixtureDay = dayIndex(fixture.series[0].days[0].date);
@@ -26,4 +26,11 @@ if (none[0].days.length) throw new Error("empty series");
 
 const single = lastParts([{ name: "A", color: "#000", days: [{ date: "2026-11-12", count: 1 }] }], 25);
 if (single[0].days[0].count !== 1) throw new Error("single part");
+const pairs = Array.from({ length: 400 }, (_, index) => [index, 1]);
+const wide = trailingSpan(pairs, 200);
+const tight = trailingSpan(pairs, 50);
+if (wide.parts !== 200 || wide.days !== 200) throw new Error(JSON.stringify(wide));
+if (tight.parts !== 50 || tight.days !== 50) throw new Error(JSON.stringify(tight));
+const few = trailingSpan([[0, 4], [1, 4]], 50);
+if (few.parts !== 8 || few.days < 1) throw new Error(JSON.stringify(few));
 console.log("bubble-days ok", day);
