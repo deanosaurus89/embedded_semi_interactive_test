@@ -20,7 +20,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Feature Viewer <small id="app-version">Page 1.4.1</small></div>
+        <div class="brand">Feature Viewer <small id="app-version">Page 1.5.0</small></div>
         <nav id="steps" class="steps" aria-label="Steps"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
@@ -53,6 +53,22 @@
         <div class="modes" role="group" aria-label="Mode">
           <button type="button" id="prepare" aria-pressed="false">Prepare</button>
           <button type="button" id="mode-view" aria-pressed="true">View</button>
+        </div>
+        <div class="part-sel" id="part-sel" role="group" aria-label="Part selection">
+          <button type="button" data-sel="last" data-n="10">10</button>
+          <button type="button" data-sel="last" data-n="20" class="is-on">20</button>
+          <button type="button" data-sel="last" data-n="50">50</button>
+          <button type="button" data-sel="last" data-n="100">100</button>
+          <button type="button" data-sel="last" data-n="200">200</button>
+          <button type="button" data-sel="week">This week</button>
+          <button type="button" data-sel="month">This month</button>
+          <button type="button" id="sel-custom" data-sel="range">Custom range</button>
+          <button type="button" id="timeline-toggle" aria-pressed="true">Timeline</button>
+        </div>
+        <div id="sel-pop" class="datepop sel-pop" hidden>
+          <label>From <input id="sel-from" type="date" /></label>
+          <label>To <input id="sel-to" type="date" /></label>
+          <button type="button" id="sel-apply" class="primary">Apply</button>
         </div>
         <button type="button" id="embed-open">Embed code</button>
         <button type="button" id="save-view-main" hidden>Save view</button>
@@ -357,7 +373,8 @@
             <button type="button" data-count="10">Last 10</button>
             <button type="button" data-count="20" class="is-on">Last 20</button>
             <button type="button" data-count="50">Last 50</button>
-            <button type="button" data-count="all">All</button>
+            <button type="button" data-count="100">Last 100</button>
+            <button type="button" data-count="200">Last 200</button>
             <button type="button" id="range-pop">Date range …</button>
           </div>
           <span id="range-note" class="chip">Last 20 parts</span>

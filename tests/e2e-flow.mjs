@@ -20,7 +20,7 @@ page.on("response", (response) => {
 await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#project-search");
 const version = await page.locator("#app-version").innerText();
-if (!version.includes("Page 1.4.1") || !version.includes("Helper 1.4.1")) throw new Error(version);
+if (!version.includes("Page 1.5.0") || !version.includes("Helper 1.5.0")) throw new Error(version);
 
 await page.fill("#project-q", "cover");
 await page.click("#project-search");
@@ -213,10 +213,26 @@ if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing
   throw new Error(JSON.stringify(viewClean));
 }
 const header = await page.locator(".toolbar").innerText();
-if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.4\.1/.test(header)) {
+if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.5\.0/.test(header)) {
   throw new Error(header);
 }
 await page.screenshot({ path: "/opt/cursor/artifacts/v14-header.png" });
+const readCamera = () => page.evaluate(() => window.__probe.viewCamera());
+const beforeCamera = await readCamera();
+const beforeLeader = await page.evaluate(() => window.__probe.leaderWorld("ctl-circle"));
+await page.click("#timeline-toggle");
+await page.waitForFunction(() => document.getElementById("timeline").hidden);
+const afterCamera = await readCamera();
+const afterLeader = await page.evaluate(() => window.__probe.leaderWorld("ctl-circle"));
+if (beforeCamera.fov !== afterCamera.fov || beforeCamera.x !== afterCamera.x || beforeCamera.tz !== afterCamera.tz) {
+  throw new Error(JSON.stringify({ beforeCamera, afterCamera }));
+}
+if (beforeLeader && afterLeader && (beforeLeader.x !== afterLeader.x || beforeLeader.y !== afterLeader.y)) {
+  throw new Error(JSON.stringify({ beforeLeader, afterLeader }));
+}
+await page.screenshot({ path: "/opt/cursor/artifacts/v15-panel.png" });
+await page.click("#timeline-toggle");
+await page.waitForSelector("#bubble-timeline canvas");
 await page.screenshot({ path: "/opt/cursor/artifacts/v131-view.png" });
 const flags = await page.locator("#flags").innerText();
 if (!flags.includes("Bore 1") || !flags.includes("Cp") || flags.includes("No values") || /[0-9a-f]{8}-[0-9a-f]{4}/i.test(flags)) {
@@ -249,6 +265,10 @@ await page.evaluate(() => {
   canvas.dispatchEvent(new MouseEvent("mouseup", { ...common, buttons: 0 }));
 });
 await page.waitForFunction((start) => (document.getElementById("header-range")?.textContent || "").includes(start), tip.start);
+await page.waitForFunction(() => document.getElementById("stand-badge")?.textContent.includes("Paused (fixed selection)"));
+await page.waitForFunction(() => document.getElementById("flags")?.innerText.includes("11.000"));
+if ((await page.locator("#flags").innerText()).includes("14.000")) throw new Error("bubble click kept the other days");
+await page.screenshot({ path: "/opt/cursor/artifacts/v15-bubble.png" });
 await page.evaluate(() => {
   const el = document.getElementById("bubble-timeline");
   const canvas = el.querySelector(".bt-main canvas");
@@ -260,6 +280,8 @@ await page.evaluate(() => {
 });
 await page.waitForFunction((end) => (document.getElementById("header-range")?.textContent || "").includes(end), tip.end);
 await page.screenshot({ path: "/opt/cursor/artifacts/v14-timeline.png" });
+await page.click("#timeline-toggle");
+await page.waitForFunction(() => document.getElementById("timeline").hidden);
 await page.locator("#refresh-live").fill("45");
 await page.locator("#refresh-live").dispatchEvent("change");
 await page.click("#save-view-main");
@@ -345,6 +367,7 @@ await quad.close();
 
 await page.request.post(`http://127.0.0.1:${port}/api/test/note?m=${encodeURIComponent("Loaded 50 of 120 parts: server page size")}`);
 await page.goto(`http://127.0.0.1:${port}/index.html?view=line-a&probe=1`, { waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => document.getElementById("timeline")?.hidden === true);
 await page.waitForFunction(() => (document.getElementById("load-note")?.textContent || "").includes("Loaded 50 of 120"));
 await page.screenshot({ path: "/opt/cursor/artifacts/v141-load-note.png" });
 await page.request.post(`http://127.0.0.1:${port}/api/test/fail?m=${encodeURIComponent("HTTP 503")}`);

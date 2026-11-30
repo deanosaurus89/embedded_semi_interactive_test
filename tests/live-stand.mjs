@@ -95,7 +95,7 @@ const header = await page.evaluate(() => ({
   value: document.querySelector(".flag .v")?.textContent || "",
   demo: document.getElementById("demo-note").hidden,
 }));
-if (!header.version.includes("Page 1.4.1") || !header.version.includes("Helper 0.8.0") || !header.view.includes("ansicht-1") || !header.part.includes("Projekt Eins") || !header.template.includes("Stand B")) {
+if (!header.version.includes("Page 1.5.0") || !header.version.includes("Helper 0.8.0") || !header.view.includes("ansicht-1") || !header.part.includes("Projekt Eins") || !header.template.includes("Stand B")) {
   throw new Error(`Kopf falsch ${JSON.stringify(header)}`);
 }
 if (!header.stand.includes("Updated") || !header.stand.includes("stale") || !header.demo) throw new Error(`Stand falsch ${JSON.stringify(header)}`);

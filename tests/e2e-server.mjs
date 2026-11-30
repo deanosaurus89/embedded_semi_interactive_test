@@ -4,7 +4,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 export const port = Number(process.env.E2E_PORT || 4199);
-let helperVersion = "1.4.1";
+let helperVersion = "1.5.0";
 
 const projects = Array.from({ length: 13 }, (_, index) => [
   `proj-${index}`,
@@ -31,9 +31,12 @@ const controls = [
   { id: "ctl-point", objectName: "Hole 2", name: "Position", type: "Position", nominal: 5, tolerances: { low: -0.2, up: 0.2 }, label: "Hole 2 / Position" },
 ];
 
-function liveDoc() {
-  const days = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"];
-  const characteristics = controls.map((control, index) => {
+function liveDoc(url) {
+  const from = url?.searchParams.get("from") || "";
+  const to = url?.searchParams.get("to") || "";
+  const days = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"]
+    .filter((day) => (!from || day >= from) && (!to || day <= to));
+  const characteristics = controls.map((control) => {
     const nominal = control.nominal;
     const usl = nominal + control.tolerances.up;
     const lsl = nominal + control.tolerances.low;
@@ -47,12 +50,16 @@ function liveDoc() {
       nominal,
       usl,
       lsl,
-      measurements: days.map((day, dayIndex) => ({
-        pieceId: `piece-${dayIndex}`,
-        pieceName: `Part ${dayIndex + 1}`,
-        value: nominal + (dayIndex - 1) * 0.01 + index * 0.001,
-        timestamp: `${day}T08:00:00Z`,
-      })),
+      measurements: days.map((day) => {
+        const dayIndex = Number(day.slice(-2));
+        return {
+          pieceId: `piece-${dayIndex}`,
+          pieceName: `Part ${dayIndex}`,
+          value: nominal + dayIndex,
+          timestamp: "2020-01-01T00:00:00Z",
+          creationDateUser: `${day}T21:33:25Z`,
+        };
+      }),
     };
   });
   return {
@@ -62,7 +69,7 @@ function liveDoc() {
     refreshSeconds: 60,
     fetchedAt: "2026-11-12T08:15:00Z",
     part: { id: "proj-1", name: "Sim gauge A", template: { id: "piece:part-a", name: "Part A" } },
-    pieces: days.map((day, index) => ({ id: `piece-${index}`, name: `Part ${index + 1}`, timestamp: `${day}T08:00:00Z` })),
+    pieces: days.map((day) => ({ id: `piece-${day.slice(-2)}`, name: `Part ${day.slice(-2)}`, timestamp: `${day}T21:33:25Z` })),
     features: [],
     characteristics,
   };
@@ -158,7 +165,7 @@ export function startE2EServer() {
     if (url.pathname === "/api/controls") return send(res, 200, { items: controls }, "application/json");
     if (url.pathname === "/api/live") {
       if (liveFail) return send(res, 503, { error: liveFail }, "application/json");
-      const doc = liveDoc();
+      const doc = liveDoc(url);
       if (liveNote) doc.loadNote = liveNote;
       return send(res, 200, doc, "application/json");
     }

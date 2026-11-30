@@ -27,7 +27,7 @@ import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
-const PAGE_VERSION = "1.4.1";
+const PAGE_VERSION = "1.5.0";
 const HELPER_ORIGIN = "http://localhost:8765";
 
 function helperOrigin() {
@@ -233,9 +233,11 @@ const state = {
   preview: null,
   draftPoints: [],
   filterCount: 20,
+  selection: { kind: "last", count: 20, from: "", to: "" },
   geometryLocked: false,
   filterFrom: "",
   filterTo: "",
+  prepareCollapsed: false,
   viewLocked: true,
   reconnect: false,
   layoutTemplateId: "",
@@ -656,8 +658,35 @@ function bindUi() {
   els.filterQuick.addEventListener("click", (event) => {
     const count = event.target.closest("[data-count]")?.dataset.count;
     if (!count) return;
-    applyFilter({ count });
+    applySelection({ kind: "last", count });
   });
+  document.getElementById("part-sel")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-sel]");
+    if (!button || button.id === "sel-custom") return;
+    if (button.id === "timeline-toggle") return;
+    applySelection({ kind: button.dataset.sel, count: Number(button.dataset.n) || state.selection.count });
+  });
+  document.getElementById("sel-custom")?.addEventListener("click", () => {
+    const pop = document.getElementById("sel-pop");
+    if (!pop) return;
+    pop.hidden = !pop.hidden;
+    const from = document.getElementById("sel-from");
+    const to = document.getElementById("sel-to");
+    if (from) from.value = state.selection.from || "";
+    if (to) to.value = state.selection.to || "";
+  });
+  document.getElementById("sel-apply")?.addEventListener("click", () => {
+    const from = document.getElementById("sel-from")?.value || "";
+    const to = document.getElementById("sel-to")?.value || "";
+    if (!from || !to) {
+      showLoadNote("Choose both a start and an end date.");
+      return;
+    }
+    const pop = document.getElementById("sel-pop");
+    if (pop) pop.hidden = true;
+    applySelection({ kind: "range", from, to });
+  });
+  document.getElementById("timeline-toggle")?.addEventListener("click", () => setHistCollapsed(!state.histCollapsed));
   els.viewLock.addEventListener("click", () => {
     state.viewLocked = !state.viewLocked;
     syncViewLock();
@@ -789,14 +818,18 @@ function bindUi() {
   document.getElementById("dock-collapse")?.addEventListener("click", () => {
     if (!editor) return;
     editor.dataset.collapsed = "1";
+    state.prepareCollapsed = true;
     syncPanelChrome();
+    resizeRenderer();
     toast("Prepare panel hidden. Show prepare brings it back.");
   });
   document.getElementById("dock-restore")?.addEventListener("click", () => {
     if (!editor) return;
     editor.dataset.collapsed = "";
     editor.hidden = false;
+    state.prepareCollapsed = false;
     syncPanelChrome();
+    resizeRenderer();
     toast("Prepare panel restored.");
   });
   split?.addEventListener("pointerdown", (event) => {
@@ -1005,35 +1038,100 @@ function restoreFilter() {
   }
 }
 
-function applyFilter(patch, persist = true) {
-  if (patch.count != null) {
-    state.filterCount = patch.count === "all" ? "all" : Math.max(1, Math.min(5000, Number(patch.count) || 25));
-  }
-  if (patch.from != null) state.filterFrom = patch.from;
-  if (patch.to != null) state.filterTo = patch.to;
-  if (els.filterCount) els.filterCount.value = state.filterCount === "all" ? "" : String(state.filterCount);
-  if (els.filterFrom) els.filterFrom.value = state.filterFrom;
-  if (els.filterTo) els.filterTo.value = state.filterTo;
-  for (const button of els.filterQuick?.querySelectorAll("[data-count]") || []) {
-    button.classList.toggle("is-on", button.dataset.count === String(state.filterCount));
-  }
-  if (persist) {
+function localIso(date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function weekRange(now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const monday = (start.getDay() + 6) % 7;
+  start.setDate(start.getDate() - monday);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return { from: localIso(start), to: localIso(end) };
+}
+
+function monthRange(now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return { from: localIso(start), to: localIso(end) };
+}
+
+function selectionRolls(kind = state.selection?.kind) {
+  return kind === "last" || kind === "week" || kind === "month";
+}
+
+function selectionFromParams(params) {
+  if (!params) return null;
+  const kind = params.get("sel");
+  if (!kind) return null;
+  return {
+    kind,
+    count: Number(params.get("n")) || 20,
+    from: params.get("from") || "",
+    to: params.get("to") || "",
+  };
+}
+
+function applySelection(next, options = {}) {
+  const kind = ["last", "week", "month", "range", "pick"].includes(next?.kind) ? next.kind : "last";
+  const count = Math.min(200, Math.max(1, Number(next?.count) || 20));
+  let from = next?.from || "";
+  let to = next?.to || "";
+  if (kind === "last") { from = ""; to = ""; }
+  if (kind === "week") ({ from, to } = weekRange());
+  if (kind === "month") ({ from, to } = monthRange());
+  state.selection = { kind, count, from, to };
+  state.filterCount = kind === "last" ? count : 200;
+  state.filterFrom = from;
+  state.filterTo = to;
+  state.rangeFallback = false;
+  syncSelectionUi();
+  updateRangeNote();
+  refreshFlagContents();
+  if (options.persist !== false) {
     try {
-      localStorage.setItem(FILTER_KEY, JSON.stringify({
-        count: state.filterCount,
-        from: state.filterFrom,
-        to: state.filterTo,
-      }));
+      localStorage.setItem(FILTER_KEY, JSON.stringify(state.selection));
     } catch {
       /* ignore */
     }
+    saveHistPrefs();
   }
-  refreshFlagContents();
-  updateRangeNote();
-  if (persist) saveHistPrefs();
   renderHistogram();
-  source?.refresh?.();
-  if (state.holdLayout) pollLiveNow();
+  if (options.fetch === false) return;
+  if (state.holdLayout || state.dataMode === "live") {
+    if (els.standBadge) {
+      els.standBadge.hidden = false;
+      els.standBadge.textContent = "Loading…";
+    }
+    restartLive();
+  }
+}
+
+function syncSelectionUi() {
+  const kind = state.selection?.kind || "last";
+  const count = String(state.selection?.count || state.filterCount || 20);
+  for (const button of document.querySelectorAll("#part-sel [data-sel]")) {
+    const on = button.dataset.sel === kind && (kind !== "last" || button.dataset.n === count);
+    button.classList.toggle("is-on", on);
+  }
+  for (const button of els.filterQuick?.querySelectorAll("[data-count]") || []) {
+    button.classList.toggle("is-on", kind === "last" && button.dataset.count === count);
+  }
+  const toggle = document.getElementById("timeline-toggle");
+  if (toggle) toggle.setAttribute("aria-pressed", String(!state.histCollapsed));
+}
+
+function applyFilter(patch, persist = true) {
+  const from = patch.from != null ? patch.from : state.filterFrom;
+  const to = patch.to != null ? patch.to : state.filterTo;
+  if (from || to) {
+    applySelection({ kind: patch.kind || "pick", from, to, count: state.selection.count }, { persist });
+    return;
+  }
+  if (patch.count != null) applySelection({ kind: "last", count: patch.count === "all" ? 200 : patch.count }, { persist });
 }
 
 function syncViewLock() {
@@ -1158,7 +1256,6 @@ function resizeRenderer() {
   const height = box.clientHeight || els.stage.clientHeight;
   if (!width || !height || !renderer || !camera) return;
   camera.aspect = width / height;
-  if (!Number.isFinite(camera.fov) || camera.fov < 30 || camera.fov > 50) camera.fov = 40;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height, false);
@@ -1541,7 +1638,7 @@ function beginEdit() {
   state.viewLocked = false;
   syncViewLock();
   els.editor.hidden = false;
-  els.editor.dataset.collapsed = "";
+  els.editor.dataset.collapsed = state.prepareCollapsed ? "1" : "";
   syncPanelChrome();
   if (els.wizard) els.wizard.hidden = true;
   const keys = Object.keys(state.setup?.placements || {});
@@ -1823,7 +1920,7 @@ function windowOf(measurements) {
   const from = state.filterFrom || "";
   const to = state.filterTo || "";
   const filtered = measurements.filter((sample) => {
-    const day = String(sample.timestamp || sample.creationDateUser || "").slice(0, 10);
+    const day = String(sample.creationDateUser || sample.timestamp || "").slice(0, 10);
     if (!day) return !from && !to;
     if (from && day < from) return false;
     if (to && day > to) return false;
@@ -3181,6 +3278,11 @@ function probeApi() {
     anchored() {
       return Object.values(state.setup?.placements || {}).filter((item) => item?.anchor).length;
     },
+    viewCamera() {
+      const rig = camera;
+      const aim = controls.target;
+      return { fov: rig.fov, x: rig.position.x, y: rig.position.y, z: rig.position.z, tz: aim.z };
+    },
     locked() {
       return state.viewLocked;
     },
@@ -3885,7 +3987,8 @@ function liveSelectionUrl() {
     const ids = (state.data?.characteristics || []).map((item) => item.id).filter(Boolean);
     if (ids.length) url.searchParams.set("controls", ids.join(","));
   }
-  url.searchParams.set("top", state.filterCount === "all" ? "5000" : String(state.filterCount || 20));
+  url.searchParams.set("top", String(Math.min(200, Number(state.filterCount) || 20)));
+  url.searchParams.set("sel", state.selection?.kind || "last");
   if (state.filterFrom) url.searchParams.set("from", state.filterFrom);
   if (state.filterTo) url.searchParams.set("to", state.filterTo);
   return url.href;
@@ -3898,8 +4001,12 @@ function updateStand(data, stale) {
   const label = when && !Number.isNaN(when.getTime())
     ? when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
     : "--:--";
-  els.standBadge.textContent = stale ? `Updated ${label} (stale)` : `Updated ${label}`;
-  els.standBadge.classList.toggle("is-stale", Boolean(stale));
+  if (!selectionRolls()) {
+    els.standBadge.textContent = stale ? "Paused (fixed selection, stale)" : "Paused (fixed selection)";
+  } else {
+    els.standBadge.textContent = stale ? `Updated ${label} (stale)` : `Updated ${label}`;
+  }
+  els.standBadge.classList.toggle("is-stale", Boolean(stale) || !selectionRolls());
 }
 
 function measuredCount(data) {
@@ -3907,12 +4014,6 @@ function measuredCount(data) {
 }
 
 function acceptLive(data) {
-  if ((state.filterFrom || state.filterTo) && measuredCount(data) === 0 && !state.rangeFallback) {
-    state.rangeFallback = true;
-    toast("That date range had no parts. Showing the last 20.");
-    applyFilter({ count: 20, from: "", to: "" });
-    return;
-  }
   state.rangeFallback = false;
   const previous = new Map((state.data?.characteristics || []).map((item) => [item.id, item]));
   for (const item of data.characteristics || []) {
@@ -3923,12 +4024,14 @@ function acceptLive(data) {
     if (!incoming && kept) item.name = prior.name;
     if (!item.objectName && prior.objectName) item.objectName = prior.objectName;
     if (!item.controlName && prior.controlName) item.controlName = prior.controlName;
-    if (!item.measurements?.length && prior.measurements?.length) item.measurements = prior.measurements;
     if (item.nominal === 0 && item.usl === 0 && item.lsl === 0 && (prior.nominal || prior.usl || prior.lsl) && !item.measurements?.length) {
       item.nominal = prior.nominal;
       item.usl = prior.usl;
       item.lsl = prior.lsl;
     }
+  }
+  if ((state.filterFrom || state.filterTo) && measuredCount(data) === 0 && !data.loadNote) {
+    data.loadNote = "No parts in this selection.";
   }
   state.data = data;
   state.dataMode = "live";
@@ -3991,13 +4094,32 @@ async function tickLive() {
   }
 }
 
+function restartLive() {
+  startLivePoll();
+}
+
+function refreshRollingWindow() {
+  if (state.selection.kind === "week") Object.assign(state.selection, weekRange());
+  if (state.selection.kind === "month") Object.assign(state.selection, monthRange());
+  if (selectionRolls()) {
+    state.filterFrom = state.selection.from || "";
+    state.filterTo = state.selection.to || "";
+  }
+}
+
 function startLivePoll() {
   state.holdLayout = true;
   window.clearInterval(state.liveTimer);
+  state.liveTimer = 0;
+  refreshRollingWindow();
   tickLive();
   loadTimeline();
+  if (!selectionRolls()) return;
   const seconds = Math.max(5, Number(state.liveInterval) || Number(state.setup?.refreshSeconds) || 60);
-  state.liveTimer = window.setInterval(() => { tickLive(); }, seconds * 1000);
+  state.liveTimer = window.setInterval(() => {
+    refreshRollingWindow();
+    tickLive();
+  }, seconds * 1000);
 }
 
 function updateRangeNote() {
@@ -4076,6 +4198,8 @@ function restoreHistPrefs() {
 
 function setHistCollapsed(collapsed) {
   state.histCollapsed = collapsed;
+  const toggle = document.getElementById("timeline-toggle");
+  if (toggle) toggle.setAttribute("aria-pressed", String(!collapsed));
   saveHistPrefs();
   renderHistogram();
 }
@@ -4172,7 +4296,7 @@ function renderHistogram() {
     height: visible.length > 1 ? 230 : 190,
     onApplyRange: (from, to) => applyFilter({ from, to, count: "all" }),
     onSelect: (from, to) => {
-      applyFilter({ from, to, count: "all" });
+      applySelection({ kind: "pick", from, to });
       toast(from === to ? `Selected ${from}` : `Selected ${from} to ${to}`);
     },
   };
@@ -4223,6 +4347,9 @@ function saveNamedView() {
     geometries: currentSetup().geometries,
     camera: captureCamera(),
     pollSeconds: state.setup?.refreshSeconds || 60,
+    selection: state.selection,
+    timelineOpen: !state.histCollapsed,
+    prepareOpen: !state.prepareCollapsed,
   });
   return fetch("/api/views", {
     method: "POST",
@@ -4326,6 +4453,11 @@ async function loadNamedView(name) {
     applyCamera(state.setup.camera);
     cameraIsSaved = true;
   } else if (state.model) frameModel(state.model, null);
+  const urlSelection = selectionFromParams(new URLSearchParams(location.search));
+  applySelection(urlSelection || view.selection || { kind: "last", count: 20 }, { fetch: false, persist: false });
+  state.histCollapsed = view.timelineOpen === false;
+  state.prepareCollapsed = view.prepareOpen === false;
+  syncSelectionUi();
   state.viewLocked = true;
   state.edit = false;
   document.body.classList.remove("is-editing", "is-picking", "is-brushing");
@@ -4958,11 +5090,17 @@ function embedSnippet(name) {
   const url = new URL(location.href);
   url.hash = "";
   const seconds = Math.max(5, Number(state.liveInterval) || Number(state.setup?.refreshSeconds) || 60);
+  const selection = state.selection || { kind: "last", count: 20 };
   if (name) {
     url.search = "";
     url.searchParams.set("view", name);
   }
   url.searchParams.set("refresh", String(seconds));
+  url.searchParams.set("sel", selection.kind || "last");
+  if (selection.kind === "last") url.searchParams.set("n", String(selection.count || 20));
+  if (selection.from) url.searchParams.set("from", selection.from);
+  if (selection.to) url.searchParams.set("to", selection.to);
+  if (state.histCollapsed) url.searchParams.set("timeline", "0");
   const src = url.href.replace(/"/g, "%22");
   return `<iframe src="${src}" width="100%" height="700" style="border:0" title="Feature Viewer"></iframe>`;
 }
