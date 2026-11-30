@@ -363,9 +363,13 @@ body.is-editing #view-lock { display: none; }
 .work {
   display: grid;
   grid-template-columns: minmax(280px, 1.5fr) minmax(220px, 0.9fr) minmax(240px, 1fr) minmax(200px, 0.8fr) 230px;
-  min-height: 220px;
-  overflow-x: auto;
+  min-height: 0;
+  overflow: auto;
 }
+.blk { max-height: 100%; overflow: auto; }
+.blk.is-collapsed > :not(h4) { display: none; }
+.blk h4 { cursor: pointer; }
+.work::after { content: ""; position: sticky; bottom: 0; height: 14px; display: block; background: linear-gradient(transparent, rgba(255,255,255,.95)); pointer-events: none; }
 .blk { padding: 12px 14px; border-right: 1px solid var(--line); min-width: 0; }
 .blk h4 {
   margin: 0 0 8px;

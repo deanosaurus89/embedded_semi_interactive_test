@@ -18,7 +18,7 @@ import {
 } from "./geometry.js";
 import { DEFAULT_TEMPLATE, normalizeTemplate, renderFlag } from "./label-template.js";
 import { fitType, formatFit } from "./fit.js";
-import { buildMesh } from "./mesh-select.js";
+import { buildMesh, nearestFeaturePoint } from "./mesh-select.js";
 import { startWizard } from "./wizard.js";
 import { centerPoint, constrainToContour, distancePointToTriangle, footOnFeature, nearestFoot } from "./anchors.js";
 import { viewDocument } from "./views.js";
@@ -27,7 +27,7 @@ import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
-const PAGE_VERSION = "1.5.0";
+const PAGE_VERSION = "1.6.0";
 const HELPER_ORIGIN = "http://localhost:8765";
 
 function helperOrigin() {
@@ -264,7 +264,7 @@ const state = {
   histDrag: null,
 };
 
-const PICK_MIN = { Linie: 2, Kreis: 3, Ebene: 3, Surface: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 4 };
+const PICK_MIN = { Linie: 2, Kreis: 3, Ebene: 3, Surface: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 6 };
 const PICK_EXTRA = new Set(["Ebene", "Kreis", "Kugel"]);
 const PICK_HINT = {
   Linie: ["start", "end"],
@@ -273,7 +273,7 @@ const PICK_HINT = {
   Zylinder: ["on the circle", "on the circle", "on the circle", "along the depth"],
   Kegel: ["on the circle", "on the circle", "on the circle", "along the depth"],
   Kugel: ["on the sphere", "on the sphere", "on the sphere", "on the sphere"],
-  Langloch: ["at the round end", "at the round end", "at the round end", "at the other end"],
+  Langloch: ["first round end", "first round end", "first round end", "other round end", "other round end", "other round end"],
 };
 const numberTextures = new Map();
 const geometryGroups = new Map();
@@ -660,11 +660,14 @@ function bindUi() {
     if (!count) return;
     applySelection({ kind: "last", count });
   });
-  document.getElementById("part-sel")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-sel]");
-    if (!button || button.id === "sel-custom") return;
-    if (button.id === "timeline-toggle") return;
-    applySelection({ kind: button.dataset.sel, count: Number(button.dataset.n) || state.selection.count });
+  document.getElementById("parts-select")?.addEventListener("change", (event) => {
+    const [kind, count] = String(event.target.value || "last:20").split(":");
+    if (kind === "range") {
+      const pop = document.getElementById("sel-pop");
+      if (pop) pop.hidden = false;
+      return;
+    }
+    applySelection({ kind, count: Number(count) || state.selection.count });
   });
   document.getElementById("sel-custom")?.addEventListener("click", () => {
     const pop = document.getElementById("sel-pop");
@@ -912,6 +915,13 @@ function bindUi() {
     if (label) label.textContent = `${state.brushRadius} mm`;
   });
   document.getElementById("brush-undo")?.addEventListener("click", undoBrushStroke);
+  document.getElementById("redefine-geometry")?.addEventListener("click", () => redefineGeometry());
+  document.getElementById("finish-float")?.addEventListener("click", () => finishEdit());
+  document.getElementById("editor")?.addEventListener("click", (event) => {
+    const head = event.target.closest(".blk > h4");
+    if (!head || event.target.closest("button")) return;
+    head.parentElement.classList.toggle("is-collapsed");
+  });
   document.getElementById("edit-points")?.addEventListener("click", () => {
     state.geometryLocked = !state.geometryLocked;
     state.editPoints = !state.geometryLocked;
@@ -920,6 +930,13 @@ function bindUi() {
   });
   document.getElementById("brush-clear")?.addEventListener("click", () => { clearTriangles(); paintBrushCount(); });
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Backspace" && state.edit) {
+      const tag = event.target?.tagName;
+      if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+        event.preventDefault();
+        undoPick();
+      }
+    }
     if (!state.edit || state.selectMethod !== "brush") return;
     if (event.key === "[") setBrushRadius(state.brushRadius - 1);
     if (event.key === "]") setBrushRadius(state.brushRadius + 1);
@@ -1113,9 +1130,10 @@ function applySelection(next, options = {}) {
 function syncSelectionUi() {
   const kind = state.selection?.kind || "last";
   const count = String(state.selection?.count || state.filterCount || 20);
-  for (const button of document.querySelectorAll("#part-sel [data-sel]")) {
-    const on = button.dataset.sel === kind && (kind !== "last" || button.dataset.n === count);
-    button.classList.toggle("is-on", on);
+  const select = document.getElementById("parts-select");
+  if (select && document.activeElement !== select) {
+    const value = kind === "last" ? `last:${count}` : kind;
+    if ([...select.options].some((option) => option.value === value)) select.value = value;
   }
   for (const button of els.filterQuick?.querySelectorAll("[data-count]") || []) {
     button.classList.toggle("is-on", kind === "last" && button.dataset.count === count);
@@ -2420,7 +2438,6 @@ function commitBrushAnchor() {
   drawTriangles();
   updateLeaders();
   paintBrushCount();
-  if (state.triangles.length) lockGeometryInput();
   syncDock();
 }
 
@@ -2462,8 +2479,36 @@ function placeBrushRing(event) {
   ring.style.top = `${stage.top + center.y}px`;
 }
 
+function markerAt(event) {
+  if (!pickRoot || !els.view) return null;
+  const rect = els.view.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNdc, camera);
+  const hits = raycaster.intersectObject(pickRoot, true);
+  for (const hit of hits) {
+    if (hit.object.userData.pickIndex != null) return hit.object.userData.pickIndex;
+  }
+  return null;
+}
+
 function onViewPointerDown(event) {
   if (event.button !== 0 || !state.edit) return;
+  const marker = markerAt(event);
+  if (marker != null && !brushActive()) {
+    state.picks.splice(marker, 1);
+    unlockGeometry();
+    updatePickMarkers();
+    updatePickStatus();
+    if (state.picks.length >= minimumFor(state.tool)) runPickFit();
+    else {
+      clearPreviewGeometry();
+      state.preview = null;
+      rebuildGeometries();
+    }
+    return;
+  }
   if (brushActive()) {
     if (state.geometryLocked && !state.editPoints) return;
     controls.enabled = false;
@@ -2608,29 +2653,70 @@ function showPickControls() {
   if (!state.preview) els.fitSummary.textContent = els.pickStatus.textContent;
 }
 
+function unlockGeometry() {
+  state.geometryLocked = false;
+  state.editPoints = false;
+  state.brushPainting = false;
+  const button = document.getElementById("edit-points");
+  if (button) button.hidden = true;
+  if (controls) controls.enabled = !state.viewLocked;
+}
+
 function resetPicks() {
+  unlockGeometry();
   state.picks = [];
   state.extraArmed = false;
   state.polylineClosed = false;
   state.nearFirst = false;
+  clearPreviewGeometry();
   state.preview = null;
   updatePickMarkers();
   updatePickStatus();
   rebuildGeometries();
 }
 
+function clearPreviewGeometry() {
+  const placement = state.setup?.placements?.[state.selectedId];
+  const previewId = state.preview?.id || (placement?.anchor?.preview ? placement.anchor.geometryId : null);
+  if (previewId && state.setup) {
+    state.setup.geometries = state.setup.geometries.filter((item) => item.id !== previewId);
+  }
+  if (placement?.anchor?.preview) placement.anchor = null;
+}
+
 function undoPick() {
-  if (!state.picks.length) return;
-  state.picks.pop();
+  if (state.picks.length) state.picks.pop();
+  else if (state.triangles.length) state.triangles.pop();
+  else return;
+  unlockGeometry();
   state.extraArmed = false;
   updatePickMarkers();
   updatePickStatus();
   if (state.picks.length >= minimumFor(state.tool)) runPickFit();
   else {
+    clearPreviewGeometry();
     state.preview = null;
     rebuildGeometries();
     showPickControls();
+    drawTriangles();
   }
+}
+
+function redefineGeometry() {
+  if (!state.selectedId || !state.setup) return;
+  const placement = state.setup.placements[state.selectedId];
+  const geometryId = placement?.anchor?.geometryId;
+  if (geometryId) state.setup.geometries = state.setup.geometries.filter((item) => item.id !== geometryId);
+  if (placement) placement.anchor = null;
+  state.triangles = [];
+  state.brushUndo = [];
+  state.preview = null;
+  unlockGeometry();
+  resetPicks();
+  rebuildGeometries();
+  updateLeaders();
+  syncDock();
+  toast("Geometry cleared. Pick it again.");
 }
 
 function pixelsToWorld(pixels, point) {
@@ -2700,6 +2786,7 @@ function updatePickMarkers() {
     }));
     sprite.position.set(pick.point[0], pick.point[1], pick.point[2]);
     sprite.userData.pick = pick.point;
+    sprite.userData.pickIndex = index;
     sprite.userData.pixels = 16;
     sprite.renderOrder = 20;
     pickRoot.add(sprite);
@@ -2756,6 +2843,20 @@ function capturePick(hit) {
     const edgeScreen = projectToStage({ x: edge.point[0], y: edge.point[1], z: edge.point[2] });
     const vertexPx = screenGap(hitScreen, vertexScreen);
     const edgePx = screenGap(hitScreen, edgeScreen);
+    const feature = (state.tool === "Kreis" || state.tool === "Langloch") ? nearestFeaturePoint(meshIndex, target) : null;
+    const featureScreen = feature ? projectToStage({ x: feature.point[0], y: feature.point[1], z: feature.point[2] }) : null;
+    const featurePx = screenGap(hitScreen, featureScreen);
+    if (feature && featurePx <= 14) {
+      state.edgeSnap = { point: feature.point, edge: feature.edge };
+      return {
+        id: null,
+        point: feature.point.slice(),
+        normal: meshIndex.vertexNormals[ids[best]].slice(),
+        edge: true,
+        edgeSegment: feature.edge,
+      };
+    }
+    state.edgeSnap = null;
     if (edgePx + 4 < vertexPx && edgePx <= 14) {
       return {
         id: null,
@@ -2819,7 +2920,6 @@ function attachLiveGeometry() {
     point,
     preview: true,
   };
-  lockGeometryInput();
   if (!placement.flag) {
     autoPlace();
     applyAllPositions();
@@ -3042,6 +3142,12 @@ function updateHover(event) {
     if (hoverMarker) hoverMarker.visible = false;
     if (ring) ring.hidden = true;
   };
+  if (brushActive()) {
+    hide();
+    const brush = document.getElementById("brush-ring");
+    if (brush) brush.hidden = false;
+    return;
+  }
   if (!state.edit || !state.snap) {
     hide();
     return;
@@ -3121,7 +3227,6 @@ function onSurfaceClick(hit) {
     toast(UI.anchorSet);
     updateLeaders();
     updatePickStatus();
-    lockGeometryInput();
     return;
   }
   if (!state.selectedId) {
@@ -3283,6 +3388,16 @@ function probeApi() {
       const aim = controls.target;
       return { fov: rig.fov, x: rig.position.x, y: rig.position.y, z: rig.position.z, tz: aim.z };
     },
+    nudgeCamera() {
+      const offset = camera.position.clone().sub(controls.target);
+      offset.applyAxisAngle(new THREE.Vector3(0, 0, 1), 0.6);
+      camera.position.copy(controls.target).add(offset);
+      camera.lookAt(controls.target);
+    },
+    pickCount() { return state.picks.length; },
+    triangleCount() { return state.triangles.length; },
+    lockedGeom() { return state.geometryLocked; },
+    featureEdges() { return state.meshIndex?.featureEdges?.length || 0; },
     locked() {
       return state.viewLocked;
     },
@@ -4768,6 +4883,7 @@ function syncDock() {
         state.selectedId = key;
         if (els.charSelect) els.charSelect.value = key;
         resetPicks();
+        state.geometryLocked = placedMerkmal(key);
         markSelection();
         syncEditor();
         updateLeaders();
@@ -5061,6 +5177,8 @@ function syncPanelChrome() {
   if (!editor) return;
   const collapsed = !editor.hidden && editor.dataset.collapsed === "1";
   editor.style.display = collapsed ? "none" : "";
+  const finishFloat = document.getElementById("finish-float");
+  if (finishFloat) finishFloat.hidden = !(state.edit && collapsed);
   if (restore) {
     restore.hidden = !collapsed;
     restore.textContent = "Show prepare";

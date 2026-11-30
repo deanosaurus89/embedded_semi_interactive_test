@@ -20,7 +20,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Feature Viewer <small id="app-version">Page 1.5.0</small></div>
+        <div class="brand">Feature Viewer <small id="app-version">Page 1.6.0</small></div>
         <nav id="steps" class="steps" aria-label="Steps"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
@@ -54,17 +54,20 @@
           <button type="button" id="prepare" aria-pressed="false">Prepare</button>
           <button type="button" id="mode-view" aria-pressed="true">View</button>
         </div>
-        <div class="part-sel" id="part-sel" role="group" aria-label="Part selection">
-          <button type="button" data-sel="last" data-n="10">10</button>
-          <button type="button" data-sel="last" data-n="20" class="is-on">20</button>
-          <button type="button" data-sel="last" data-n="50">50</button>
-          <button type="button" data-sel="last" data-n="100">100</button>
-          <button type="button" data-sel="last" data-n="200">200</button>
-          <button type="button" data-sel="week">This week</button>
-          <button type="button" data-sel="month">This month</button>
-          <button type="button" id="sel-custom" data-sel="range">Custom range</button>
-          <button type="button" id="timeline-toggle" aria-pressed="true">Timeline</button>
-        </div>
+        <label class="parts-dd">Parts
+          <select id="parts-select" aria-label="Part selection">
+            <option value="last:10">Last 10</option>
+            <option value="last:20" selected>Last 20</option>
+            <option value="last:50">Last 50</option>
+            <option value="last:100">Last 100</option>
+            <option value="last:200">Last 200</option>
+            <option value="week">This week</option>
+            <option value="month">This month</option>
+            <option value="range">Custom range</option>
+          </select>
+        </label>
+        <button type="button" id="sel-custom">Dates</button>
+        <button type="button" id="timeline-toggle" aria-pressed="true">Timeline</button>
         <div id="sel-pop" class="datepop sel-pop" hidden>
           <label>From <input id="sel-from" type="date" /></label>
           <label>To <input id="sel-to" type="date" /></label>
@@ -95,6 +98,7 @@
           </div>
           <p id="hint" class="hint" hidden></p>
           <p id="toast" class="toast" role="status" hidden></p>
+          <button type="button" id="finish-float" class="finish-float" hidden>Finish</button>
           <div id="loading" role="status" aria-live="polite">
             <div class="spinner" aria-hidden="true"></div>
             <p id="loading-text">Loading the model …</p>
@@ -250,6 +254,7 @@
             <div id="fit-preview">
               <div class="row-buttons">
                 <button type="button" id="edit-points" hidden>Edit points</button>
+                <button type="button" id="redefine-geometry">Redefine geometry</button>
                 <button type="button" id="fit-undo">Undo</button>
                 <button type="button" id="fit-cancel">Clear</button>
                 <button type="button" id="fit-ok" hidden>Apply</button>

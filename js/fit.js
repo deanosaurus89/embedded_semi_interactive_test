@@ -497,6 +497,32 @@ function stadium(x, y, cx, cy, th, h, r) {
   return Math.hypot(lx - lc, ly) - r;
 }
 
+export function fitSlotFromEnds(points) {
+  if (points.length < 6) throw new Error("Slot needs 6 points: 3 on each round end.");
+  const first = fitCircle3D(points.slice(0, 3));
+  const second = fitCircle3D(points.slice(3, 6));
+  const radius = (first.radius + second.radius) / 2;
+  const delta = sub(second.center, first.center);
+  const reach = norm(delta);
+  if (reach < Math.max(radius * 0.15, 1e-4)) throw new Error("Slot: the two ends are too close.");
+  const direction = canonical(unit(delta));
+  const normal = canonical(first.normal);
+  const center = add(first.center, scale(direction, reach / 2));
+  const residual = new Float64Array(points.length);
+  return {
+    type: "Langloch",
+    center,
+    start: first.center,
+    normal,
+    direction,
+    radius,
+    width: 2 * radius,
+    length: reach + 2 * radius,
+    residuals: residual,
+    ...stats(residual),
+  };
+}
+
 export function fitSlot(points, axis) {
   if (points.length < 5) throw new Error("Langloch braucht mindestens 5 Punkte.");
   const n = canonical(unit(axis));
@@ -557,7 +583,7 @@ export function fitType(type, points, normals, robustFit = true) {
       case "Kugel": return fitSphere(pp);
       case "Zylinder": return pp.length <= 4 ? constructCylinder(pp) : fitCylinder(pp, axisFromNormals(nn.length ? nn : pp.map(() => [0, 0, 1])).axis);
       case "Kreis": return fitCircle3D(pp);
-      case "Langloch": return pp.length <= 4 ? constructSlot(pp) : fitSlot(pp, nn.length ? unit(centroid(nn)) : fitPlane(pp).normal);
+      case "Langloch": return pp.length >= 6 ? fitSlotFromEnds(pp) : constructSlot(pp);
       case "Kegel": return pp.length <= 4 ? constructCone(pp) : fitCone(pp, nn.length ? nn : pp.map(() => [0, 0, 1]));
       case "Linie": return pp.length <= 2 ? constructLine(pp) : fitLine(pp);
       default: throw new Error("Cannot fit type: " + type);

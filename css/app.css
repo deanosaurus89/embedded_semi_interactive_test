@@ -172,7 +172,8 @@ button, select, summary, label.pick { font: inherit; cursor: pointer; }
   touch-action: none;
 }
 #view:active { cursor: default; }
-#snap-hover { position: fixed; z-index: 30; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #1d4ed8; border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 0 0 5px rgba(37, 99, 235, .35); pointer-events: none; }
+#snap-hover { position: fixed; z-index: 30; width: 11px; height: 11px; margin: -5px 0 0 -5px; border: 0; border-radius: 0; background: linear-gradient(#1d4ed8, #1d4ed8) left center / 4px 1px no-repeat, linear-gradient(#1d4ed8, #1d4ed8) right center / 4px 1px no-repeat, linear-gradient(#1d4ed8, #1d4ed8) center top / 1px 4px no-repeat, linear-gradient(#1d4ed8, #1d4ed8) center bottom / 1px 4px no-repeat; box-shadow: none; pointer-events: none; }
+#snap-hover.is-edge { background: linear-gradient(#d97706, #d97706) left center / 4px 1px no-repeat, linear-gradient(#d97706, #d97706) right center / 4px 1px no-repeat, linear-gradient(#d97706, #d97706) center top / 1px 4px no-repeat, linear-gradient(#d97706, #d97706) center bottom / 1px 4px no-repeat; }
 #brush-ring { position: fixed; z-index: 28; border: 2px solid #06b6d4; border-radius: 50%; background: rgba(34, 211, 238, .18); pointer-events: none; transform: translate(-50%, -50%); }
 .version-banner { margin: 0; padding: 8px 14px; background: #fef3c7; color: #7c4a03; font-weight: 650; }
 .modal-back { position: fixed; inset: 0; z-index: 40; background: rgba(20, 30, 50, .28); display: grid; place-items: center; }
@@ -189,9 +190,9 @@ button, select, summary, label.pick { font: inherit; cursor: pointer; }
 .view-row button:first-child { flex: 1; text-align: left; }
 .refresh-set { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .refresh-set input { width: 64px; min-height: 28px; padding: 2px 6px; border: 1px solid #dde2ea; border-radius: 8px; }
-.part-sel { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.part-sel button { min-height: 28px; padding: 2px 8px; border-radius: 999px; background: #fff; border: 1px solid #dde2ea; }
-.part-sel button.is-on, .part-sel button[aria-pressed="true"] { background: #1d2533; color: #fff; border-color: #1d2533; }
+.parts-dd { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+.parts-dd select { min-height: 28px; border: 1px solid #dde2ea; border-radius: 8px; background: #fff; }
+.finish-float { position: fixed; right: 16px; bottom: 16px; z-index: 26; min-height: 40px; padding: 8px 16px; border: 0; border-radius: 999px; background: #1d2533; color: #fff; }
 .sel-pop { position: absolute; right: 16px; top: 96px; z-index: 30; }
 #project-results { max-height: min(420px, 52vh); overflow: auto; }
 #dock-split { height: 10px; cursor: ns-resize; background: #d5dbe4; border-top: 1px solid #c5ccd6; flex: none; }
@@ -201,11 +202,9 @@ button, select, summary, label.pick { font: inherit; cursor: pointer; }
 #appearance[open] .checks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px 12px; }
 #editor { overflow: hidden; }
 #appearance-pop { position: fixed; right: 16px; bottom: 16px; z-index: 20; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(20, 30, 50, .18); padding: 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
-#snap-hover::before, #snap-hover::after { content: ""; position: absolute; background: #1d4ed8; }
-#snap-hover::before { left: 12px; top: 4px; width: 2px; height: 18px; }
-#snap-hover::after { top: 12px; left: 4px; width: 18px; height: 2px; }
+#snap-hover::before, #snap-hover::after { content: none; }
 body.is-editing.is-picking #view,
-body.is-editing.is-picking #view:active { cursor: crosshair; }
+body.is-editing.is-picking #view:active { cursor: none; }
 body.is-brushing #view,
 body.is-brushing #view:active { cursor: none; }
 #navcube {
