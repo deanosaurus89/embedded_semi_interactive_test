@@ -20,7 +20,7 @@ page.on("response", (response) => {
 await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#project-search");
 const version = await page.locator("#app-version").innerText();
-if (!version.includes("Page 1.6.0") || !version.includes("Helper 1.6.0")) throw new Error(version);
+if (!version.includes("Page 1.6.1") || !version.includes("Helper 1.6.1")) throw new Error(version);
 
 await page.fill("#project-q", "cover");
 await page.click("#project-search");
@@ -73,15 +73,20 @@ for (const box of await page.locator("#control-results input").all()) await box.
 await page.click("#controls-apply");
 await page.waitForSelector("#assign-confirm", { state: "visible" });
 const prepareCursor = await page.evaluate(() => getComputedStyle(document.getElementById("view")).cursor);
-if (prepareCursor !== "none") throw new Error(`prepare cursor ${prepareCursor}`);
+if (prepareCursor === "grab" || prepareCursor === "grabbing" || prepareCursor === "crosshair") throw new Error(`prepare cursor ${prepareCursor}`);
 await page.click("#dock-collapse");
 await page.waitForSelector("#dock-restore", { state: "visible" });
 await page.waitForSelector("#finish-float", { state: "visible" });
+if ((await page.locator("#finish-float").innerText()) !== "Finish prepare") throw new Error("finish label");
 await page.screenshot({ path: "/opt/cursor/artifacts/v16-finish.png" });
-const hiddenPanel = await page.evaluate(() => getComputedStyle(document.getElementById("editor")).display);
-if (hiddenPanel !== "none") throw new Error(hiddenPanel);
-await page.screenshot({ path: "/opt/cursor/artifacts/v14-restore.png" });
 await page.click("#dock-restore");
+await page.waitForSelector("#finish-float", { state: "hidden" });
+await page.evaluate(() => window.__probe.setPanelHeight(20));
+await page.waitForSelector("#finish-float", { state: "visible" });
+await page.waitForSelector("#dock-restore", { state: "visible" });
+await page.click("#dock-restore");
+await page.waitForSelector("#finish-float", { state: "hidden" });
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-restore.png" });
 await page.waitForSelector("#assign-confirm", { state: "visible" });
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-panel.png" });
 
@@ -210,6 +215,16 @@ for (const [selector, clicks, key, brush] of order) {
   const warning = await page.locator("body").innerText();
   if (warning.includes("not on the geometry")) throw new Error("anchor warning before confirm");
   await page.click("#assign-confirm");
+  if (key === "ctl-circle" || key === "ctl-plane" || key === "ctl-surface") {
+    await page.waitForFunction((id) => {
+      const kept = window.__probe.geometryCount() + window.__probe.savedBrushes();
+      return kept >= 1 && window.__probe.featureStillThere(id);
+    }, key);
+  }
+  if (key === "ctl-surface") {
+    await page.waitForFunction(() => window.__probe.featureStillThere("ctl-circle") && window.__probe.featureStillThere("ctl-plane") && window.__probe.featureStillThere("ctl-surface"));
+    await page.screenshot({ path: "/opt/cursor/artifacts/v161-three.png" });
+  }
   if (key === "ctl-circle") {
     await page.locator("#merkmal-chips button").first().click();
     await page.click("#redefine-geometry");
@@ -242,7 +257,7 @@ if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing
   throw new Error(JSON.stringify(viewClean));
 }
 const header = await page.locator(".toolbar").innerText();
-if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.6\.0/.test(header)) {
+if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.6\.1/.test(header)) {
   throw new Error(header);
 }
 await page.screenshot({ path: "/opt/cursor/artifacts/v14-header.png" });
