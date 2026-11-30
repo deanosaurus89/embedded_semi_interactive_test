@@ -64,6 +64,7 @@ export class TumbleControls {
     }
     window.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
+    this.dragged = false;
     this.emit("start");
   }
 
@@ -91,6 +92,10 @@ export class TumbleControls {
     }
     const dx = event.clientX - prev.x;
     const dy = event.clientY - prev.y;
+    if (dx || dy) {
+      this.dragged = true;
+      this.dom.style.cursor = "grabbing";
+    }
     if (this.mode === "pan") this.pan(dx, dy);
     else if (this.mode === "rotate") this.rotate(dx, dy);
   }
@@ -100,6 +105,7 @@ export class TumbleControls {
     this.pointers.delete(event.pointerId);
     if (!this.pointers.size) {
       this.mode = null;
+      this.dom.style.cursor = "";
       window.removeEventListener("pointermove", this.onMove);
       window.removeEventListener("pointerup", this.onUp);
       if (had) this.emit("end");

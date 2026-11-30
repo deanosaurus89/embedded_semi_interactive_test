@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.3.1'
+$Script:Version = '1.4.0'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -136,7 +136,7 @@ function Invoke-DlGet([string]$Url) {
 function Invoke-DlRange([string]$Hash) {
   $url = (Get-ApiBase) + '/Files/' + $Hash
   $r = [System.Net.HttpWebRequest]::Create($url)
-  $r.Method = 'GET'; $r.Timeout = 60000
+  $r.Method = 'GET'; $r.Timeout = 8000
   $r.AddRange(0, 255)
   $r.Headers.Add('Authorization', "Bearer $($Script:Token)")
   $resp = $r.GetResponse()
@@ -275,20 +275,49 @@ function Get-ProjectPieces([string]$ProjectId, [bool]$Unlinked, [string]$Q, [int
   foreach ($row in @(Get-Rows $json)) { [void]$items.Add(@{ id = (As-Str $row.id); name = (As-Str $row.name) }) }
   return @{ items = $items }
 }
+function Model-Href($row) {
+  if ($null -eq $row) { return '' }
+  if ($row._links) {
+    foreach ($key in @('obj', 'cad', 'model', 'file', 'content')) {
+      $node = $row._links.$key
+      if ($node -and (Has-Prop $node 'href')) {
+        $href = As-Str $node.href
+        if ($href) { return $href }
+      }
+    }
+  }
+  if (Has-Prop $row 'href') {
+    $href = As-Str $row.href
+    if ($href) { return $href }
+  }
+  if ($row.file -and (Has-Prop $row.file 'href')) {
+    $href = As-Str $row.file.href
+    if ($href) { return $href }
+  }
+  $hash = ''
+  if (Has-Prop $row 'hash') { $hash = As-Str $row.hash }
+  if ($hash) { return ('/Files/' + $hash) }
+  return ''
+}
 function Get-PieceModels([string]$PieceId) {
   $json = Invoke-DlGet ((Get-ApiBase) + "/InspectorPieces/$PieceId/Models")
   $rows = New-List
   if ($null -eq $json) { }
-  elseif ($json -is [System.Array]) { foreach ($row in $json) { if ($null -ne $row) { [void]$rows.Add($row) } } }
-  elseif ($json.PSObject.Properties.Name -contains 'value') { foreach ($row in @(Get-Rows $json)) { [void]$rows.Add($row) } }
+  elseif ($json -is [System.Array]) {
+    for ($i = 0; $i -lt $json.Count; $i++) { if ($null -ne $json[$i]) { [void]$rows.Add($json[$i]) } }
+  }
+  elseif ($json.PSObject.Properties.Name -contains 'value') {
+    $batch = Get-Rows $json
+    for ($i = 0; $i -lt $batch.Count; $i++) { if ($null -ne $batch[$i]) { [void]$rows.Add($batch[$i]) } }
+  }
   elseif ($json._links -or $json.name) { [void]$rows.Add($json) }
   $items = New-List
   foreach ($row in $rows) {
-    $href = ''
-    if ($row._links -and $row._links.obj) { $href = As-Str $row._links.obj.href }
+    $href = Model-Href $row
     if (-not $href) { continue }
     $hash = (($href -split '/')[-1]).ToLower()
-    $size = Get-ModelSize $hash
+    $size = [int64]0
+    try { $size = Get-ModelSize $hash } catch { $size = 0 }
     [void]$items.Add(@{ name = (As-Str $row.name); hash = $hash; sizeBytes = $size })
   }
   return @{ items = $items }
@@ -1176,7 +1205,7 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.3.1"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.4.0"') { throw "Version falsch: $body" }
   $listed = $Script:StaticFiles -join ','
   if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }

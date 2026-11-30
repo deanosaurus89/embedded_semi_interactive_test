@@ -4,7 +4,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 export const port = Number(process.env.E2E_PORT || 4199);
-let helperVersion = "1.3.1";
+let helperVersion = "1.4.0";
 
 const projects = Array.from({ length: 13 }, (_, index) => [
   `proj-${index}`,
@@ -108,12 +108,21 @@ export function startE2EServer() {
           { id: "part-a", name: "Part A" },
           { id: "part-b", name: "Part B" },
           { id: "part-c", name: "Part C" },
+          { id: "part-multi", name: "Two models" },
         ],
       }, "application/json");
     }
     const modelList = url.pathname.match(/^\/api\/pieces\/([^/]+)\/models$/);
     if (modelList) {
       const id = modelList[1];
+      if (id === "part-multi") {
+        return send(res, 200, {
+          items: [
+            { name: "body.obj", hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", sizeBytes: 200 },
+            { name: "cover.obj", hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", sizeBytes: 240 },
+          ],
+        }, "application/json");
+      }
       const hash = id === "part-b"
         ? "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         : id === "part-c"

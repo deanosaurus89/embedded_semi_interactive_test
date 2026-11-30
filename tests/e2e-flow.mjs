@@ -20,7 +20,7 @@ page.on("response", (response) => {
 await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#project-search");
 const version = await page.locator("#app-version").innerText();
-if (!version.includes("Page 1.3.1") || !version.includes("Helper 1.3.1")) throw new Error(version);
+if (!version.includes("Page 1.4.0") || !version.includes("Helper 1.4.0")) throw new Error(version);
 
 await page.fill("#project-q", "cover");
 await page.click("#project-search");
@@ -34,11 +34,30 @@ await page.screenshot({ path: "/opt/cursor/artifacts/v13-search.png" });
 
 await page.locator("#project-results button", { hasText: "Demo Cover Project 0" }).click();
 await page.waitForSelector("#piece-results button");
+await page.locator("#piece-results button", { hasText: "Two models" }).click();
+await page.waitForFunction(() => {
+  const loaded = document.body.dataset.loadedModel || "";
+  const boxes = document.querySelectorAll("#model-results input");
+  return loaded.includes("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    && loaded.includes("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    && boxes.length >= 2
+    && [...boxes].filter((box) => box.checked).length >= 2;
+});
+const modelTitle = await page.locator("#wizard h2").innerText();
+if (/^Choose/.test(modelTitle)) throw new Error(modelTitle);
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-models.png" });
+await page.click("#wizard-back");
+await page.waitForSelector("#piece-results button");
+const expectedHash = {
+  "Part A": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "Part B": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "Part C": "cccccccccccccccccccccccccccccccccccccccc",
+};
 const hashes = [];
 for (const name of ["Part A", "Part B", "Part C"]) {
   if (name !== "Part A") await page.click("#wizard-back");
   await page.locator("#piece-results button", { hasText: name }).click();
-  await page.waitForFunction((previous) => document.body.dataset.loadedModel && document.body.dataset.loadedModel !== previous, hashes.at(-1) || "");
+  await page.waitForFunction((hash) => document.body.dataset.loadedModel === hash, expectedHash[name]);
   hashes.push(await page.evaluate(() => document.body.dataset.loadedModel));
 }
 if (new Set(hashes).size !== 3) throw new Error(hashes.join(","));
@@ -52,6 +71,15 @@ if (!controlText.includes("Bore 1") || !controlText.includes("Diameter") || /[0-
 }
 for (const box of await page.locator("#control-results input").all()) await box.check();
 await page.click("#controls-apply");
+await page.waitForSelector("#assign-confirm", { state: "visible" });
+const prepareCursor = await page.evaluate(() => getComputedStyle(document.getElementById("view")).cursor);
+if (prepareCursor !== "crosshair") throw new Error(`prepare cursor ${prepareCursor}`);
+await page.click("#dock-collapse");
+await page.waitForSelector("#dock-restore", { state: "visible" });
+const hiddenPanel = await page.evaluate(() => getComputedStyle(document.getElementById("editor")).display);
+if (hiddenPanel !== "none") throw new Error(hiddenPanel);
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-restore.png" });
+await page.click("#dock-restore");
 await page.waitForSelector("#assign-confirm", { state: "visible" });
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-panel.png" });
 
@@ -151,7 +179,13 @@ for (const [selector, clicks, key, brush] of order) {
     await clickModel(clicks);
   }
   await assertLeader(key);
-  if (key === "ctl-circle") await page.screenshot({ path: "/opt/cursor/artifacts/v13-markers.png" });
+  if (key === "ctl-circle") {
+    await page.waitForFunction(() => document.getElementById("blk-label")?.classList.contains("act") && document.getElementById("blk-foot")?.classList.contains("act"));
+    const step = await page.locator("#pick-status").innerText();
+    if (!/annotation/i.test(step)) throw new Error(step);
+    await page.screenshot({ path: "/opt/cursor/artifacts/v14-annotation.png" });
+    await page.screenshot({ path: "/opt/cursor/artifacts/v13-markers.png" });
+  }
   const warning = await page.locator("body").innerText();
   if (warning.includes("not on the geometry")) throw new Error("anchor warning before confirm");
   await page.click("#assign-confirm");
@@ -175,9 +209,14 @@ const viewClean = await page.evaluate(() => ({
   cursor: getComputedStyle(document.getElementById("view")).cursor,
   editing: document.body.classList.contains("is-editing"),
 }));
-if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing || viewClean.cursor === "crosshair") {
+if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing || viewClean.cursor === "crosshair" || viewClean.cursor === "grab" || viewClean.cursor === "grabbing") {
   throw new Error(JSON.stringify(viewClean));
 }
+const header = await page.locator(".toolbar").innerText();
+if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.4\.0/.test(header)) {
+  throw new Error(header);
+}
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-header.png" });
 await page.screenshot({ path: "/opt/cursor/artifacts/v131-view.png" });
 const flags = await page.locator("#flags").innerText();
 if (!flags.includes("Bore 1") || !flags.includes("Cp") || flags.includes("No values") || /[0-9a-f]{8}-[0-9a-f]{4}/i.test(flags)) {
@@ -188,13 +227,56 @@ const selected = await page.locator("#timeline-selected").innerText();
 if (!/\([1-9]/.test(selected)) throw new Error(selected);
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-stats.png" });
 
+await page.waitForFunction(() => (document.getElementById("bubble-timeline")?.__hits || []).length >= 2);
+const tip = await page.evaluate(() => {
+  const el = document.getElementById("bubble-timeline");
+  const canvas = el.querySelector(".bt-main canvas");
+  const hit = el.__hits[0];
+  const rect = canvas.getBoundingClientRect();
+  const clientX = rect.left + hit.cx;
+  const clientY = rect.top + hit.cy;
+  canvas.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
+  return { text: el.querySelector(".bt-tip")?.textContent || "", shown: el.querySelector(".bt-tip")?.style.display, start: hit.start, end: el.__hits[el.__hits.length - 1].end };
+});
+if (!/Click to select/.test(tip.text)) throw new Error(tip.text || "no tooltip");
+await page.evaluate(() => {
+  const el = document.getElementById("bubble-timeline");
+  const canvas = el.querySelector(".bt-main canvas");
+  const hit = el.__hits[0];
+  const rect = canvas.getBoundingClientRect();
+  const common = { bubbles: true, cancelable: true, clientX: rect.left + hit.cx, clientY: rect.top + hit.cy, button: 0 };
+  canvas.dispatchEvent(new MouseEvent("mousedown", { ...common, buttons: 1 }));
+  canvas.dispatchEvent(new MouseEvent("mouseup", { ...common, buttons: 0 }));
+});
+await page.waitForFunction((start) => (document.getElementById("header-range")?.textContent || "").includes(start), tip.start);
+await page.evaluate(() => {
+  const el = document.getElementById("bubble-timeline");
+  const canvas = el.querySelector(".bt-main canvas");
+  const hit = el.__hits[el.__hits.length - 1];
+  const rect = canvas.getBoundingClientRect();
+  const common = { bubbles: true, cancelable: true, clientX: rect.left + hit.cx, clientY: rect.top + hit.cy, button: 0 };
+  canvas.dispatchEvent(new MouseEvent("mousedown", { ...common, buttons: 1 }));
+  canvas.dispatchEvent(new MouseEvent("mouseup", { ...common, buttons: 0, shiftKey: true }));
+});
+await page.waitForFunction((end) => (document.getElementById("header-range")?.textContent || "").includes(end), tip.end);
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-timeline.png" });
+await page.locator("#refresh-live").fill("45");
+await page.locator("#refresh-live").dispatchEvent("change");
 await page.click("#save-view-main");
 await page.fill("#view-name", "line-a");
 await page.click("#view-save-ok");
+await page.waitForFunction(() => (document.getElementById("view-embed")?.value || "").includes("view=line-a") && (document.getElementById("view-embed")?.value || "").includes("refresh=45"));
+await page.waitForSelector("#view-close", { state: "visible" });
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-save.png" });
+await page.keyboard.press("Escape");
+await page.waitForFunction(() => document.getElementById("view-backdrop")?.hidden);
+const saved = await page.locator("#toast").innerText();
+if (saved !== "View saved") throw new Error(saved);
+await page.screenshot({ path: "/opt/cursor/artifacts/v14-toast.png" });
 await page.click("#embed-open");
 await page.waitForSelector("#iframe-snippet");
 const snippet = await page.locator("#iframe-snippet").inputValue();
-if (!snippet.includes("view=line-a")) throw new Error(snippet);
+if (!snippet.includes("view=line-a") || !snippet.includes("refresh=45")) throw new Error(snippet);
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-embed.png" });
 
 const banner = await browser.newPage({ viewport: { width: 1280, height: 800 } });

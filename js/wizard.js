@@ -139,7 +139,7 @@ function showPanel(name) {
   const titles = {
     search: "Find a project",
     choice: "Choose a template",
-    models: "Choose a reference",
+    models: "References",
     controls: "Choose features",
   };
   if (els.title && titles[name]) els.title.textContent = titles[name];
@@ -312,19 +312,13 @@ async function choosePiece(piece) {
   }
   const status = document.getElementById("piece-status");
   if (status) status.textContent = `Loading ${piece.name || "part"} …`;
-  const models = await api(`/api/pieces/${encodeURIComponent(piece.id)}/models`);
-  picked.models = Array.isArray(models) ? models : models.items || [];
-  const chosen = [];
-  const seen = new Set();
-  for (const model of picked.models) {
-    if (!model.hash || seen.has(model.hash) || Number(model.sizeBytes) > HUGE_BYTES) continue;
-    seen.add(model.hash);
-    chosen.push({ name: model.name, hash: model.hash, sizeBytes: Number(model.sizeBytes) || 0 });
-  }
-  picked.chosen = chosen;
-  await onPreview(chosen);
-  if (status) status.textContent = `Reference: ${piece.name || piece.id}`;
   await showModels(piece.id);
+  if (status) {
+    const count = picked.models.length;
+    status.textContent = count
+      ? `${count} reference${count === 1 ? "" : "s"} for ${piece.name || piece.id}`
+      : `No reference for ${piece.name || piece.id}`;
+  }
 }
 
 async function showModels(pieceId) {
@@ -342,21 +336,18 @@ async function showModels(pieceId) {
     label.className = "pick";
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = !duplicate && !huge;
+    box.checked = !duplicate;
     box.dataset.hash = model.hash;
     box.dataset.name = model.name;
     box.dataset.size = String(Number(model.sizeBytes) || 0);
     box.addEventListener("change", () => {
-      if (box.checked) {
-        for (const other of els.models.querySelectorAll("input")) if (other !== box) other.checked = false;
-      }
       label.classList.toggle("sel", box.checked);
       previewNow().catch((error) => fail(error));
     });
     const text = document.createElement("span");
     const notes = [formatBytes(model.sizeBytes)];
     if (duplicate) notes.push("same file");
-    if (huge) notes.push("over 300 MB, confirmation required");
+    if (huge) notes.push("over 300 MB");
     else if (large) notes.push("over 50 MB");
     text.innerHTML = `<span class="t">${escapeHtml(model.name)}</span> <span class="${large ? "meta warn" : "meta"}">${escapeHtml(notes.filter(Boolean).join(" · "))}</span>`;
     const status = document.createElement("span");
@@ -371,8 +362,18 @@ async function showModels(pieceId) {
     const item = document.createElement("li");
     item.textContent = "No reference objects.";
     els.models.append(item);
+  } else {
+    const note = document.createElement("li");
+    note.className = "note";
+    note.textContent = `${picked.models.length} reference object${picked.models.length === 1 ? "" : "s"}. Checked files load together.`;
+    els.models.prepend(note);
   }
   showPanel("models");
+  if (els.title) {
+    els.title.textContent = picked.models.length > 1
+      ? `${picked.models.length} references`
+      : (picked.models.length === 1 ? "Reference" : "No reference");
+  }
   previewNow().catch((error) => fail(error));
 }
 
@@ -389,14 +390,7 @@ function markLoaded(models) {
 
 async function previewNow() {
   const token = ++previewToken;
-  let models = selectedRecords();
-  const huge = models.filter((model) => Number(model.sizeBytes) > HUGE_BYTES);
-  if (huge.length && !confirmHuge(huge)) {
-    for (const box of els.models.querySelectorAll("input:checked")) {
-      if (Number(box.dataset.size) > HUGE_BYTES) box.checked = false;
-    }
-    models = selectedRecords();
-  }
+  const models = selectedRecords();
   markLoaded([]);
   await onPreview(models, (info) => {
     if (token !== previewToken) return;
@@ -424,10 +418,8 @@ async function previewNow() {
   }
 }
 
-function confirmHuge(models) {
-  const huge = models.filter((model) => Number(model.sizeBytes) > HUGE_BYTES);
-  if (!huge.length) return true;
-  return window.confirm(`${huge.map((model) => model.name).join(", ")} is larger than 300 MB. Load it in this setup anyway?`);
+function confirmHuge() {
+  return true;
 }
 
 function selectedRecords() {
