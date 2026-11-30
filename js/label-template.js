@@ -1,3 +1,5 @@
+import { controlLabel } from "./labels.js";
+
 export const DEFAULT_TEMPLATE = {
   size: "M",
   chart: "line",
@@ -72,7 +74,7 @@ export function renderFlag(characteristic, samples, template) {
   const lastOut = Boolean(template.highlightOot && last && isOut(last.value, characteristic));
   const unit = template.showUnit ? ` ${escapeHtml(characteristic.unit)}` : "";
   const name = template.showName
-    ? `<h2 class="flag-name">${escapeHtml(characteristic.name)}</h2>`
+    ? `<h2 class="flag-name">${escapeHtml(controlLabel(characteristic))}</h2>`
     : "";
   const missing = !samples.length;
 

@@ -20,7 +20,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Feature Viewer <small id="app-version">1.2.0</small></div>
+        <div class="brand">Feature Viewer <small id="app-version">Page 1.3.0</small></div>
         <nav id="steps" class="steps" aria-label="Steps"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
@@ -53,10 +53,12 @@
         <button type="button" id="save-view-main" hidden>Save view</button>
         <span class="badge" id="unsaved" hidden>Unsaved changes</span>
       </header>
+      <p id="version-banner" class="version-banner" hidden></p>
       <p id="demo-note" class="demo-note" hidden>Sample view without the helper. For your own projects, start DL-Merkmal-Viewer (localhost:8765).</p>
       <div id="workspace">
         <div id="stage">
           <canvas id="view" aria-label="3D view of the part"></canvas>
+          <div id="brush-ring" hidden></div>
           <div id="snap-hover" hidden></div>
           <svg id="leaders" aria-hidden="true"></svg>
           <div id="flags"></div>
@@ -111,6 +113,7 @@
                 <button type="button" id="piece-go">Search parts</button>
               </div>
               <ul id="piece-results" class="pick-list"></ul>
+              <p id="piece-status" class="note"></p>
               <p class="note">No template? Pick a part directly.</p>
             </section>
             <section data-panel="models" hidden>
@@ -127,19 +130,22 @@
           </div>
           <div class="sheet-foot">
             <button type="button" id="wizard-back" class="ghost">← Back</button>
-            <label class="checkline" id="small-wrap"><input id="small-labels" type="checkbox" /> Small labels (up to 20)</label>
+            <label class="checkline" id="small-wrap"><input id="small-labels" type="checkbox" /> Small annotations (up to 20)</label>
             <div class="spacer"></div>
             <button type="button" id="models-next" class="primary big" hidden>Next: features →</button>
             <button type="button" id="controls-apply" class="primary big" hidden>Place →</button>
           </div>
         </aside>
       </div>
+      <div id="dock-split" hidden></div>
       <aside id="editor" hidden>
         <div class="rail">
           <span id="assign-step" class="prog">Feature</span>
           <div class="bar" aria-hidden="true"><i id="assign-bar"></i></div>
           <div id="merkmal-chips" class="chips"></div>
           <button type="button" id="reconnect" hidden>Reconnect leader</button>
+          <button type="button" id="appearance-open">Appearance</button>
+          <button type="button" id="dock-collapse">Hide panel</button>
         </div>
         <div class="work">
           <div class="blk act" id="blk-type">
@@ -150,7 +156,7 @@
                 <div class="s">Color = geometry in 3D</div>
               </div>
             </div>
-            <h4><span class="n">1</span>Label anchor</h4>
+            <h4><span class="n">1</span>Annotation anchor</h4>
             <div class="seg" id="anchor-seg">
               <button type="button" data-anchor="geometry">Geometry</button>
               <button type="button" data-anchor="point">Point</button>
@@ -161,6 +167,7 @@
               <button type="button" data-tool="Linie"><span class="ic">╱</span>Line</button>
               <button type="button" data-tool="Kreis"><span class="ic">◯</span>Circle</button>
               <button type="button" data-tool="Ebene"><span class="ic">▱</span>Plane</button>
+              <button type="button" data-tool="Surface"><span class="ic">▦</span>Surface</button>
               <button type="button" data-tool="Zylinder"><span class="ic">⌭</span>Cylinder</button>
               <button type="button" data-tool="Kegel"><span class="ic">△</span>Cone</button>
               <button type="button" data-tool="Kugel"><span class="ic">●</span>Sphere</button>
@@ -172,6 +179,7 @@
                 <option value="point">Point</option>
                 <option value="Linie">Line</option>
                 <option value="Ebene">Plane</option>
+                <option value="Surface">Surface</option>
                 <option value="Kreis">Circle</option>
                 <option value="Langloch">Slot</option>
                 <option value="Zylinder">Cylinder</option>
@@ -179,6 +187,18 @@
                 <option value="Kugel">Sphere</option>
               </select>
             </label>
+            <div class="seg" id="method-seg" hidden>
+              <button type="button" data-method="points">Points</button>
+              <button type="button" data-method="brush">Brush</button>
+            </div>
+            <div id="brush-tools" hidden>
+              <label>Radius <input id="brush-radius" type="range" min="1" max="40" step="0.5" value="8" /> <span id="brush-mm">8 mm</span></label>
+              <p id="brush-count" class="note">0 triangles</p>
+              <div class="row-buttons">
+                <button type="button" id="brush-undo">Undo</button>
+                <button type="button" id="brush-clear">Clear</button>
+              </div>
+            </div>
             <div id="plane-tools" hidden>
               <label>
                 Plane
@@ -233,13 +253,13 @@
             </label>
           </div>
           <div class="blk dis" id="blk-label">
-            <h4><span class="n">4</span>Label</h4>
+            <h4><span class="n">4</span>Annotation</h4>
             <div class="seg" id="size-seg">
               <button type="button" data-size="S"><span class="ic ic-s">Aa</span>Small</button>
               <button type="button" data-size="M"><span class="ic ic-m">Aa</span>Medium</button>
               <button type="button" data-size="L"><span class="ic ic-l">Aa</span>Large</button>
             </div>
-            <p class="note">Drag the label in 3D to move it</p>
+            <p class="note">Drag the annotation in 3D to move it</p>
           </div>
           <div class="confirm">
             <button type="button" id="assign-confirm" class="big go" disabled>Confirm &amp; next<br /><span class="sub">feature 2</span></button>
@@ -270,12 +290,7 @@
             </div>
             <button type="button" id="geo-delete">Delete geometry</button>
           </div>
-          <div id="view-dialog" class="view-dialog" hidden>
-            <label>Name <input id="view-name" type="text" maxlength="64" placeholder="rev-b" /></label>
-            <button type="button" id="view-save-ok">Save</button>
-            <ul id="view-list" class="pick-list"></ul>
-          </div>
-          <h2>Label</h2>
+          <h2>Annotation</h2>
           <form id="template-form">
             <label>
               Size
@@ -355,6 +370,11 @@
         <span id="collapsed-chip" class="chip">Last 25 parts</span>
         <button type="button" id="timeline-show" class="primary">▴ Show timeline</button>
       </div>
+    </div>
+    <div id="view-dialog" class="view-dialog" hidden>
+      <label>Name <input id="view-name" type="text" maxlength="64" placeholder="rev-b" /></label>
+      <button type="button" id="view-save-ok">Save</button>
+      <ul id="view-list" class="pick-list"></ul>
     </div>
     <dialog id="iframe-dialog">
       <h2>Embed code</h2>

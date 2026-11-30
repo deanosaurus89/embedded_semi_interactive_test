@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.2.0'
+$Script:Version = '1.3.0'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -22,7 +22,7 @@ $Script:MockSizes = $null
 $Script:MockCalls = 0
 $Script:LastUrl = ''
 $Script:StaticFiles = @(
-  'index.html','css/app.css','css/v1.css','js/app.js','js/wizard.js','js/anchors.js','js/views.js','js/labels.js','js/data-source.js','js/geometry.js','js/label-template.js','js/fit.js','js/mesh-select.js','js/tumble-controls.js','js/tumble.js','js/mw-vec.js','js/pointertap.js','js/viewsnap.js','js/viewcube.js','js/polyline.js','js/histogram.js','js/bubble-timeline.js','data/layout.json','data/example-measurements.json','models/milkyway.obj'
+  'index.html','css/app.css','css/v1.css','js/app.js','js/wizard.js','js/anchors.js','js/views.js','js/labels.js','js/data-source.js','js/geometry.js','js/label-template.js','js/fit.js','js/mesh-select.js','js/tumble-controls.js','js/tumble.js','js/mw-vec.js','js/pointertap.js','js/viewsnap.js','js/viewcube.js','js/polyline.js','js/histogram.js','js/bubble-timeline.js','js/brush.js','data/layout.json','data/example-measurements.json','models/milkyway.obj'
 )
 
 function As-One($v) {
@@ -189,9 +189,19 @@ function Get-ProjectPage([string]$Q, [string]$Workspace, [int]$Top, [int]$Skip) 
     if ($x.workspace) { $ws = As-Str $x.workspace.name }
     [void]$items.Add(@{ id = (As-Str $x.id); name = (As-Str $x.name); workspaceName = $ws })
   }
-  $total = $items.Count
+  $total = $items.Count + $Skip
   if ($json -and ($json.PSObject.Properties.Name -contains '@odata.count') -and $null -ne $json.'@odata.count') { $total = [int]$json.'@odata.count' }
-  return @{ total = $total; skip = $Skip; top = $Top; items = $items }
+  $more = ''
+  $link = ''
+  if ($json -and ($json.PSObject.Properties.Name -contains '@odata.nextLink')) { $link = [string]$json.'@odata.nextLink' }
+  if ($link) {
+    $more = [guid]::NewGuid().ToString('N')
+    if (-not $Script:NextLinks) { $Script:NextLinks = @{} }
+    $Script:NextLinks[$more] = $link
+  } elseif ($total -gt ($Skip + $items.Count)) {
+    $more = 'skip'
+  }
+  return @{ total = $total; skip = $Skip; top = $Top; items = $items; more = $more }
 }
 function Get-ODataCount([string]$Path, [hashtable]$Params) {
   $copy = @{}
@@ -277,7 +287,7 @@ function Control-Label($objectName, $name, $id) {
   $short = As-Str $id
   if ($short.Length -gt 8) { $short = $short.Substring(0, 8) }
   if (-not $short) { $short = '?' }
-  return ('unbenannt (' + $short + ')')
+  return ('unnamed (' + $short + ')')
 }
 function Convert-Control($c) {
   $low = $null
@@ -290,7 +300,13 @@ function Convert-Control($c) {
   if ($null -ne $c.nominal) { $nominal = $c.nominal }
   $id = As-Str $c.id
   $objectName = As-Str $c.objectName
+  if (-not $objectName -and $c.object) { $objectName = As-Str $c.object.name }
+  if (-not $objectName -and $c.inspectorObject) { $objectName = As-Str $c.inspectorObject.name }
   $name = As-Str $c.name
+  if (-not $name) { $name = As-Str $c.controlName }
+  if (-not $name -and $c.control) { $name = As-Str $c.control.name }
+  if ($name -match '^[0-9a-fA-F-]{32,}$') { $name = '' }
+  if ($objectName -match '^[0-9a-fA-F-]{32,}$') { $objectName = '' }
   return @{ id = $id; objectName = $objectName; name = $name; type = (As-Str $c.type); nominal = $nominal; tolerances = @{ low = $low; up = $up }; label = (Control-Label $objectName $name $id) }
 }
 function Merge-Control($byId, $c) {
@@ -651,10 +667,14 @@ function Build-LiveDocument($q) {
       $chars[$id].objectName = As-Str $c.objectName
       $chars[$id].controlName = As-Str $c.name
       if ($chars[$id].objectName) { $chars[$id].name = ($chars[$id].objectName + ' / ' + $chars[$id].controlName) }
-      if ($null -eq $c.measured) { continue }
+      $measured = $null
+      if ($null -ne $c.measured) { $measured = $c.measured }
+      elseif ($null -ne $c.value) { $measured = $c.value }
+      elseif ($c.measurement) { $measured = $c.measurement.value }
+      if ($null -eq $measured) { continue }
       $stamp = As-Str $c.measurementDateTime
       if (-not $stamp) { $stamp = As-Str $p.creationDateUser }
-      [void]$chars[$id].measurements.Add(@{ pieceId = $pieceId; pieceName = (As-Str $p.name); value = [double]$c.measured; timestamp = $stamp; creationDateUser = (As-Str $p.creationDateUser); userProperties = @{} })
+      [void]$chars[$id].measurements.Add(@{ pieceId = $pieceId; pieceName = (As-Str $p.name); value = [double]$measured; timestamp = $stamp; creationDateUser = (As-Str $p.creationDateUser); userProperties = @{} })
     }
   }
   $charOut = New-List
@@ -751,6 +771,21 @@ function Handle-Api($ctx, [string]$Method, [string]$Path) {
     $top = 20; $skip = 0
     if ($q.Contains('top')) { [void][int]::TryParse([string]$q['top'], [ref]$top) }
     if ($q.Contains('skip')) { [void][int]::TryParse([string]$q['skip'], [ref]$skip) }
+    if ($q.Contains('more') -and [string]$q['more'] -and [string]$q['more'] -ne 'skip' -and $Script:NextLinks -and $Script:NextLinks.ContainsKey([string]$q['more'])) {
+      $json = Invoke-DlGet ([string]$Script:NextLinks[[string]$q['more']])
+      $items = New-List
+      foreach ($x in @(Get-Rows $json)) {
+        $ws = ''
+        if ($x.workspace) { $ws = As-Str $x.workspace.name }
+        [void]$items.Add(@{ id = (As-Str $x.id); name = (As-Str $x.name); workspaceName = $ws })
+      }
+      $more = ''
+      $link = ''
+      if ($json -and ($json.PSObject.Properties.Name -contains '@odata.nextLink')) { $link = [string]$json.'@odata.nextLink' }
+      if ($link) { $more = [guid]::NewGuid().ToString('N'); $Script:NextLinks[$more] = $link }
+      Send-Json $ctx 200 @{ total = ($skip + $items.Count); skip = $skip; top = $top; items = $items; more = $more }
+      return
+    }
     $nameQ = ''; $ws = ''
     if ($q.Contains('q')) { $nameQ = [string]$q['q'] }
     if ($q.Contains('workspace')) { $ws = [string]$q['workspace'] }
@@ -1090,7 +1125,7 @@ function Invoke-SelfTest {
   foreach ($item in $namedMany.items) { $labels[(As-Str $item.id)] = As-Str $item.label }
   if ($labels['ctl-1'] -ne 'Langloch 1 / Mating Length 1') { throw 'Erster Name falsch' }
   if ($labels['ctl-2'] -ne 'Zylinder 4 / Position 1') { throw 'Name aus weiterem Teil fehlt' }
-  if ($labels['aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'] -notmatch '^unbenannt \(aaaaaaaa\)') { throw 'Unbenanntes Merkmal zeigt eine UUID' }
+  if ($labels['aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'] -notmatch '^unnamed \(aaaaaaaa\)') { throw 'Unnamed feature shows a UUID' }
   $Script:MockJson = { param($Url) return (Get-MockBody $Url) }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'SetUnhandledExceptionMode')) { throw 'Kein globaler Fehlerhandler' }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'log.txt')) { throw 'log.txt fehlt' }
@@ -1105,7 +1140,7 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.2.0"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.3.0"') { throw "Version falsch: $body" }
   $listed = $Script:StaticFiles -join ','
   if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }

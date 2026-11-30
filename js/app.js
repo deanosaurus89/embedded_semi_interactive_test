@@ -22,9 +22,12 @@ import { buildMesh } from "./mesh-select.js";
 import { startWizard } from "./wizard.js";
 import { centerPoint, constrainToContour, distancePointToTriangle, footOnFeature, nearestFoot } from "./anchors.js";
 import { viewDocument } from "./views.js";
-import { controlLabel } from "./labels.js";
+import { controlLabel, humanText, isGuid } from "./labels.js";
 import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
+import { brushFaces, surfaceAnchor } from "./brush.js";
+
+const PAGE_VERSION = "1.3.0";
 
 // Anchors and geometries are stored in the original OBJ coordinate system.
 // The mesh is not moved, so a raycast hit can be saved as-is.
@@ -38,6 +41,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 const TOOL_LABEL = {
   point: "Point",
+  Surface: "Surface",
   Linie: "Line",
   Kreis: "Circle",
   Ebene: "Plane",
@@ -58,7 +62,7 @@ const UI = {
   webglError: "WebGL is not available in this browser.",
   emptyModel: "The model has no surfaces.",
   hint: "Orbit: left mouse button. Pan: middle or right mouse button. Zoom: wheel.",
-  pickFirst: "Select a feature in the list or click its label.",
+  pickFirst: "Select a feature in the list or click its annotation.",
   pickMiss: "No hit on the surface.",
   anchorSet: "Anchor set. Confirm & next saves it.",
   geoMade: "Geometry created.",
@@ -225,6 +229,8 @@ const state = {
   histCollapsed: false,
   timelineBasis: "all",
   anchorMode: "geometry",
+  selectMethod: "points",
+  brushRadius: 8,
   triangles: [],
   triFoot: "centroid",
   dirty: false,
@@ -232,7 +238,7 @@ const state = {
   histDrag: null,
 };
 
-const PICK_MIN = { Linie: 2, Kreis: 3, Ebene: 4, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 4 };
+const PICK_MIN = { Linie: 2, Kreis: 3, Ebene: 3, Surface: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 4 };
 const PICK_EXTRA = new Set(["Ebene", "Kreis", "Kugel"]);
 const PICK_HINT = {
   Linie: ["start", "end"],
@@ -284,7 +290,7 @@ async function main() {
 
   const params = new URLSearchParams(location.search);
   const helper = await detectHelper();
-  if (helper?.version && els.appVersion) els.appVersion.textContent = helper.version;
+  showVersions(helper?.version || "");
   if (helper) {
     await startAuthor(params);
     return;
@@ -373,6 +379,22 @@ async function main() {
       projectToStage,
       acceptData,
     };
+  }
+}
+
+function showVersions(helperVersion) {
+  if (els.appVersion) {
+    els.appVersion.textContent = helperVersion
+      ? `Page ${PAGE_VERSION} / Helper ${helperVersion}`
+      : `Page ${PAGE_VERSION}`;
+  }
+  const banner = document.getElementById("version-banner");
+  if (!banner) return;
+  if (helperVersion && helperVersion !== PAGE_VERSION) {
+    banner.hidden = false;
+    banner.textContent = `Local helper is outdated (${helperVersion}). Replace DL-Merkmal-Viewer.cmd and restart.`;
+  } else {
+    banner.hidden = true;
   }
 }
 
@@ -488,6 +510,7 @@ async function applyAuthorSelection(selection) {
   state.userMovedCamera = false;
   reveal();
   startLivePoll();
+  beginEdit();
 }
 
 function characteristicFromControl(control) {
@@ -694,6 +717,38 @@ function bindUi() {
   if (els.iframeCopy) els.iframeCopy.addEventListener("click", () => copyIframeSnippet());
   if (els.iframeClose) els.iframeClose.addEventListener("click", () => els.iframeDialog?.close());
   if (els.loadRetry) els.loadRetry.addEventListener("click", () => location.reload());
+  document.getElementById("appearance-open")?.addEventListener("click", () => {
+    const panel = document.getElementById("appearance");
+    if (!panel) return;
+    panel.open = !panel.open;
+  });
+  const split = document.getElementById("dock-split");
+  const editor = document.getElementById("editor");
+  const savedHeight = Number(localStorage.getItem("feature-viewer-panel"));
+  if (editor && savedHeight >= 160) editor.style.setProperty("--panel-h", `${savedHeight}px`);
+  document.getElementById("dock-collapse")?.addEventListener("click", () => {
+    if (!editor) return;
+    const collapsed = editor.dataset.collapsed === "1";
+    editor.dataset.collapsed = collapsed ? "" : "1";
+    editor.style.display = collapsed ? "" : "none";
+    document.getElementById("dock-collapse").textContent = collapsed ? "Hide panel" : "Show panel";
+  });
+  split?.addEventListener("pointerdown", (event) => {
+    if (!editor) return;
+    const startY = event.clientY;
+    const startH = editor.getBoundingClientRect().height;
+    const move = (ev) => {
+      const next = Math.min(window.innerHeight * 0.7, Math.max(160, startH + (startY - ev.clientY)));
+      editor.style.height = `${next}px`;
+      localStorage.setItem("feature-viewer-panel", String(Math.round(next)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
   els.finish.addEventListener("click", () => finishEdit());
   els.discard.addEventListener("click", () => discardEdit());
   els.exportBtn.addEventListener("click", exportSetup);
@@ -702,6 +757,8 @@ function bindUi() {
   els.resetBtn.addEventListener("click", onResetClick);
   els.tool.addEventListener("change", () => {
     state.tool = els.tool.value;
+    if (state.tool === "Surface") state.selectMethod = "brush";
+    if (state.tool === "Ebene" && state.selectMethod !== "brush") state.selectMethod = "points";
     updateAssignHeader();
     state.draftPoints = [];
     resetPicks();
@@ -734,6 +791,8 @@ function bindUi() {
     state.nearFirst = nearFirstPoint(event);
     if (state.tool === "Ebene" && state.planeKind === "polyline") updatePickMarkers();
     updateHover(event);
+    placeBrushRing(event);
+    if (state.brushPainting) paintAt(event, event.shiftKey || event.altKey || state.brushErase);
     if (state.triangleBrush) addTriangleAt(event, false);
   });
   els.view.addEventListener("dblclick", () => {
@@ -741,6 +800,24 @@ function bindUi() {
   });
   els.snap.addEventListener("change", () => {
     state.snap = els.snap.checked;
+  });
+  document.getElementById("method-seg")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-method]");
+    if (!button) return;
+    state.selectMethod = button.dataset.method === "brush" ? "brush" : "points";
+    syncDock();
+  });
+  document.getElementById("brush-radius")?.addEventListener("input", (event) => {
+    state.brushRadius = Number(event.target.value) || 8;
+    const label = document.getElementById("brush-mm");
+    if (label) label.textContent = `${state.brushRadius} mm`;
+  });
+  document.getElementById("brush-undo")?.addEventListener("click", undoBrushStroke);
+  document.getElementById("brush-clear")?.addEventListener("click", () => { clearTriangles(); paintBrushCount(); });
+  window.addEventListener("keydown", (event) => {
+    if (!state.edit || state.selectMethod !== "brush") return;
+    if (event.key === "[") setBrushRadius(state.brushRadius - 1);
+    if (event.key === "]") setBrushRadius(state.brushRadius + 1);
   });
   els.charSelect.addEventListener("change", () => {
     state.selectedId = els.charSelect.value || null;
@@ -1061,6 +1138,7 @@ function tick() {
   }
   requestAnimationFrame(tick);
   controls.update();
+  layoutPickMarkers();
   renderer.render(scene, camera);
   if (viewCube && !state.viewLocked) viewCube.render(renderer);
   updateLeaders();
@@ -1139,7 +1217,7 @@ function normalizePlacement(value) {
 
 function normalizeAnchor(anchor) {
   if (!anchor || typeof anchor !== "object") return null;
-  if (anchor.kind === "triangles" && Array.isArray(anchor.triangles)) {
+  if ((anchor.kind === "triangles" || anchor.kind === "brush") && Array.isArray(anchor.triangles)) {
     const triangles = anchor.triangles.map((triangle) => ({
       a: asVec3(triangle.a),
       b: asVec3(triangle.b),
@@ -1147,7 +1225,7 @@ function normalizeAnchor(anchor) {
     })).filter((triangle) => triangle.a && triangle.b && triangle.c);
     if (!triangles.length) return null;
     return {
-      kind: "triangles",
+      kind: anchor.kind === "brush" ? "brush" : "triangles",
       mode: anchor.mode === "edge" ? "edge" : "centroid",
       point: asVec3(anchor.point),
       triangles,
@@ -1287,9 +1365,9 @@ function serializePlacement(placement) {
     entry.flag = { x: round(placement.flag.x, 4), y: round(placement.flag.y, 4), pinned: Boolean(placement.flag.pinned) };
   }
   if (placement.color) entry.color = placement.color;
-  if (placement.anchor?.kind === "triangles" && placement.anchor.triangles?.length) {
+  if ((placement.anchor?.kind === "triangles" || placement.anchor?.kind === "brush") && placement.anchor.triangles?.length) {
     entry.anchor = {
-      kind: "triangles",
+      kind: placement.anchor.kind,
       mode: placement.anchor.mode === "edge" ? "edge" : "centroid",
       point: placement.anchor.point ? roundVec(placement.anchor.point) : null,
       triangles: placement.anchor.triangles.map((triangle) => ({
@@ -1354,6 +1432,8 @@ function beginEdit() {
   state.viewLocked = false;
   syncViewLock();
   els.editor.hidden = false;
+  const splitBar = document.getElementById("dock-split");
+  if (splitBar) splitBar.hidden = false;
   if (els.wizard) els.wizard.hidden = true;
   const keys = Object.keys(state.setup?.placements || {});
   if (!state.selectedId || !keys.includes(state.selectedId)) state.selectedId = keys[0] || null;
@@ -1385,6 +1465,8 @@ function showViewMode() {
     state.draftPoints = [];
     document.body.classList.remove("is-editing");
     if (els.editor) els.editor.hidden = true;
+    const splitBar = document.getElementById("dock-split");
+    if (splitBar) splitBar.hidden = true;
     state.viewLocked = true;
     state.reconnect = false;
     syncViewLock();
@@ -1674,10 +1756,11 @@ function footWarning(key) {
   const anchor = state.setup?.placements?.[key]?.anchor;
   const point = anchorWorld(key);
   if (!anchor || !point) return false;
-  if (anchor.kind === "point" || anchor.mode === "mesh") return meshDistance(point) > 4;
+  if (anchor.preview || anchor.kind === "brush" || anchor.kind === "triangles") return false;
+  if (anchor.kind === "point" || anchor.mode === "mesh") return meshDistance(point) > 15;
   const geometry = geometryForKey(key);
-  if (!geometry) return true;
-  return !footOnFeature(point, geometry, anchor.mode || "center");
+  if (!geometry) return anchor.kind === "geometry" && !anchor.preview;
+  return false;
 }
 
 function meshDistance(point) {
@@ -1788,6 +1871,7 @@ function anchorWorld(key) {
 
 function geometryForAnchor(anchor) {
   if (!anchor?.geometryId) return null;
+  if (state.preview?.id === anchor.geometryId) return state.preview;
   return state.setup.geometries.find((item) => item.id === anchor.geometryId) || null;
 }
 
@@ -1984,8 +2068,150 @@ function onHandlePointerDown(event) {
   window.addEventListener("pointerup", up);
 }
 
+function brushActive() {
+  return state.edit && state.anchorMode === "geometry" && state.selectMethod === "brush" && (state.tool === "Ebene" || state.tool === "Surface");
+}
+
+function setBrushRadius(value) {
+  state.brushRadius = Math.min(40, Math.max(1, value));
+  const input = document.getElementById("brush-radius");
+  const label = document.getElementById("brush-mm");
+  if (input) input.value = String(state.brushRadius);
+  if (label) label.textContent = `${state.brushRadius} mm`;
+}
+
+function worldFaces(mesh) {
+  const index = mesh.userData?.meshIndex;
+  if (!index?.faces) return [];
+  const out = [];
+  mesh.updateMatrixWorld();
+  for (const face of index.faces) {
+    const a = new THREE.Vector3(...index.vertices[face.i0]).applyMatrix4(mesh.matrixWorld);
+    const b = new THREE.Vector3(...index.vertices[face.i1]).applyMatrix4(mesh.matrixWorld);
+    const c = new THREE.Vector3(...index.vertices[face.i2]).applyMatrix4(mesh.matrixWorld);
+    const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    out.push({
+      key: `${mesh.uuid}:${face.i0}-${face.i1}-${face.i2}`,
+      ax: a.x, ay: a.y, az: a.z,
+      bx: b.x, by: b.y, bz: b.z,
+      cx: c.x, cy: c.y, cz: c.z,
+      nx: normal.x, ny: normal.y, nz: normal.z,
+    });
+  }
+  return out;
+}
+
+function paintAt(event, erase) {
+  const hit = pickSurface(event);
+  if (!hit?.mesh) return;
+  const viewDir = hit.point ? [
+    hit.point.x - camera.position.x,
+    hit.point.y - camera.position.y,
+    hit.point.z - camera.position.z,
+  ] : null;
+  const len = viewDir ? Math.hypot(...viewDir) || 1 : 1;
+  if (viewDir) { viewDir[0] /= len; viewDir[1] /= len; viewDir[2] /= len; }
+  const faces = brushFaces(worldFaces(hit.mesh), [hit.point.x, hit.point.y, hit.point.z], state.brushRadius, viewDir);
+  const direct = triangleOf(hit);
+  if (direct && !faces.some((face) => face.key === direct.key)) {
+    faces.push({
+      key: direct.key,
+      ax: direct.a.x, ay: direct.a.y, az: direct.a.z,
+      bx: direct.b.x, by: direct.b.y, bz: direct.b.z,
+      cx: direct.c.x, cy: direct.c.y, cz: direct.c.z,
+    });
+  }
+  if (!state.brushStroke) state.brushStroke = [];
+  for (const face of faces) {
+    const existing = state.triangles.findIndex((item) => item.key === face.key);
+    if (erase && existing >= 0) {
+      state.brushStroke.push(state.triangles[existing]);
+      state.triangles.splice(existing, 1);
+    } else if (!erase && existing < 0) {
+      const triangle = { key: face.key, a: { x: face.ax, y: face.ay, z: face.az }, b: { x: face.bx, y: face.by, z: face.bz }, c: { x: face.cx, y: face.cy, z: face.cz } };
+      state.triangles.push(triangle);
+      state.brushStroke.push({ ...triangle, removed: false, added: true });
+    }
+  }
+  commitBrushAnchor();
+}
+
+function commitBrushAnchor() {
+  if (!state.selectedId) return;
+  const placement = state.setup.placements[state.selectedId] || (state.setup.placements[state.selectedId] = {});
+  const mode = currentFootMode() === "contour" ? "edge" : "centroid";
+  const point = state.triangles.length
+    ? (mode === "edge" ? triangleEdgePoint() : surfaceAnchor(state.triangles))
+    : null;
+  if (!point) {
+    if (placement.anchor?.kind === "brush") placement.anchor = null;
+  } else {
+    placement.anchor = {
+      kind: "brush",
+      mode,
+      point,
+      triangles: state.triangles.map(({ a, b, c }) => ({ a, b, c })),
+      preview: true,
+    };
+    if (!placement.flag) {
+      autoPlace();
+      applyAllPositions();
+    }
+  }
+  drawTriangles();
+  updateLeaders();
+  paintBrushCount();
+  syncDock();
+}
+
+function paintBrushCount() {
+  const node = document.getElementById("brush-count");
+  if (node) node.textContent = `${state.triangles.length.toLocaleString("en-US")} triangles`;
+}
+
+function undoBrushStroke() {
+  const stroke = state.brushUndo?.pop();
+  if (!stroke) return;
+  for (const item of stroke) {
+    if (item.added) state.triangles = state.triangles.filter((triangle) => triangle.key !== item.key);
+    else state.triangles.push(item);
+  }
+  commitBrushAnchor();
+}
+
+function placeBrushRing(event) {
+  const ring = document.getElementById("brush-ring");
+  if (!ring) return;
+  if (!brushActive()) { ring.hidden = true; return; }
+  const hit = pickSurface(event);
+  if (!hit) { ring.hidden = true; return; }
+  const stage = els.stage.getBoundingClientRect();
+  const center = projectToStage(hit.point);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const edge = projectToStage({
+    x: hit.point.x + right.x * state.brushRadius,
+    y: hit.point.y + right.y * state.brushRadius,
+    z: hit.point.z + right.z * state.brushRadius,
+  });
+  if (!center || !edge) { ring.hidden = true; return; }
+  const px = Math.max(8, Math.hypot(edge.x - center.x, edge.y - center.y));
+  ring.hidden = false;
+  ring.style.width = `${px * 2}px`;
+  ring.style.height = `${px * 2}px`;
+  ring.style.left = `${stage.left + center.x}px`;
+  ring.style.top = `${stage.top + center.y}px`;
+}
+
 function onViewPointerDown(event) {
   if (event.button !== 0) return;
+  if (brushActive()) {
+    controls.enabled = false;
+    state.brushPainting = true;
+    state.brushErase = event.shiftKey || event.altKey;
+    state.brushStroke = [];
+    paintAt(event, state.brushErase);
+    return;
+  }
   if (state.edit && state.anchorMode === "triangles" && event.shiftKey) {
     state.triangleBrush = true;
     addTriangleAt(event, false);
@@ -2002,6 +2228,18 @@ function onViewPointerDown(event) {
 }
 
 function onViewPointerUp(event) {
+  if (state.brushPainting) {
+    state.brushPainting = false;
+    controls.enabled = !state.viewLocked;
+    if (state.brushStroke?.length) {
+      state.brushUndo = state.brushUndo || [];
+      state.brushUndo.push(state.brushStroke);
+    }
+    state.brushStroke = [];
+    commitBrushAnchor();
+    pointerDown = null;
+    return;
+  }
   if (!pointerDown || event.button !== 0) {
     pointerDown = null;
     return;
@@ -2134,6 +2372,30 @@ function undoPick() {
   }
 }
 
+function pixelsToWorld(pixels, point) {
+  const dist = Math.max(camera.position.distanceTo(point), 0.001);
+  const height = Math.max(els.view.clientHeight, 1);
+  return (pixels / height) * dist * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+}
+
+function layoutPickMarkers() {
+  if (!pickRoot || !camera) return;
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  for (const child of pickRoot.children) {
+    const origin = child.userData.pick || child.userData.pickDot;
+    if (!origin) continue;
+    const at = new THREE.Vector3(origin[0], origin[1], origin[2]);
+    if (child.userData.pick) {
+      const size = pixelsToWorld(child.userData.pixels || 16, at);
+      child.scale.set(size, size, 1);
+      child.position.copy(at).addScaledVector(right, size * 0.85);
+    } else {
+      child.scale.setScalar(pixelsToWorld(4, at));
+      child.position.copy(at);
+    }
+  }
+}
+
 function numberTexture(n, color = "#1d4ed8") {
   const key = `${n}:${color}`;
   const cached = numberTextures.get(key);
@@ -2176,9 +2438,18 @@ function updatePickMarkers() {
       depthWrite: false,
     }));
     sprite.position.set(pick.point[0], pick.point[1], pick.point[2]);
-    sprite.scale.set(closeHint ? 22 : 14, closeHint ? 22 : 14, 1);
+    sprite.userData.pick = pick.point;
+    sprite.userData.pixels = 16;
     sprite.renderOrder = 20;
     pickRoot.add(sprite);
+    const dot = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 10, 8),
+      new THREE.MeshBasicMaterial({ color: markerColor, depthTest: false }),
+    );
+    dot.position.set(pick.point[0], pick.point[1], pick.point[2]);
+    dot.userData.pickDot = pick.point;
+    dot.renderOrder = 21;
+    pickRoot.add(dot);
   });
 }
 
@@ -2249,9 +2520,11 @@ function runPickFit() {
   const points = state.picks.map((pick) => pick.point);
   const normals = state.picks.map((pick) => pick.normal);
   try {
-    const fit = fitType(state.tool, points, normals, false);
+    const fitTool = state.tool === "Surface" ? "Ebene" : state.tool;
+    const fit = fitType(fitTool, points, normals, false);
     state.preview = geometryFromFit(fit, points);
     els.fitSummary.textContent = `${formatFit(fit)} · ${fit.n} points`;
+    attachLiveGeometry();
   } catch (error) {
     state.preview = null;
     els.fitSummary.textContent = error.message || UI.geoBad;
@@ -2259,6 +2532,36 @@ function runPickFit() {
   showPickControls();
   updatePickStatus();
   rebuildGeometries();
+  updateLeaders();
+}
+
+function currentFootMode() {
+  const placement = state.setup?.placements?.[state.selectedId];
+  return placement?.pendingFoot
+    || document.querySelector("#foot-seg button.on")?.dataset.foot
+    || placement?.anchor?.mode
+    || "center";
+}
+
+function attachLiveGeometry() {
+  if (!state.selectedId || !state.preview) return;
+  const placement = state.setup.placements[state.selectedId] || (state.setup.placements[state.selectedId] = {});
+  const mode = ["center", "contour", "nearest", "mesh"].includes(currentFootMode()) ? currentFootMode() : "center";
+  const point = mode === "contour"
+    ? constrainToContour(state.preview, placement.anchor?.point || centerPoint(state.preview))
+    : centerPoint(state.preview);
+  placement.anchor = {
+    kind: "geometry",
+    geometryId: state.preview.id,
+    mode,
+    attach: mode === "nearest" ? "nearest" : "center",
+    point,
+    preview: true,
+  };
+  if (!placement.flag) {
+    autoPlace();
+    applyAllPositions();
+  }
 }
 
 function markDirty() {
@@ -2413,9 +2716,11 @@ function commitTriangles(mark) {
     drawTriangles();
     return;
   }
-  const point = state.triFoot === "edge" ? triangleEdgePoint() : triangleCentroid();
+  const point = state.selectMethod === "brush"
+    ? (currentFootMode() === "contour" ? triangleEdgePoint() : surfaceAnchor(state.triangles))
+    : (state.triFoot === "edge" ? triangleEdgePoint() : triangleCentroid());
   placement.anchor = {
-    kind: "triangles",
+    kind: state.selectMethod === "brush" ? "brush" : "triangles",
     mode: state.triFoot,
     point,
     triangles: state.triangles.map(({ a, b, c }) => ({ a, b, c })),
@@ -2446,11 +2751,14 @@ function drawTriangles() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    color: 0x2563eb,
+    color: 0x22d3ee,
     transparent: true,
     opacity: 0.45,
     side: THREE.DoubleSide,
-    depthTest: false,
+    depthTest: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   }));
   const lines = new THREE.BufferGeometry();
   lines.setAttribute("position", new THREE.Float32BufferAttribute(edges, 3));
@@ -2607,10 +2915,18 @@ function confirmPreview() {
   const previous = placement.anchor?.kind === "geometry"
     ? state.setup.geometries.find((item) => item.id === placement.anchor.geometryId)
     : null;
-  if (previous && !window.confirm("Replace the existing geometry of this feature?")) return;
+  if (previous && !previous.preview && previous.id !== state.preview.id && !window.confirm("Replace the existing geometry of this feature?")) return;
   if (previous) state.setup.geometries = state.setup.geometries.filter((item) => item.id !== previous.id);
+  const mode = placement.anchor?.geometryId === state.preview.id ? (placement.anchor.mode || "center") : "center";
+  delete state.preview.preview;
   state.setup.geometries.push(state.preview);
-  placement.anchor = { kind: "geometry", geometryId: state.preview.id, mode: "center", attach: "center" };
+  placement.anchor = {
+    kind: "geometry",
+    geometryId: state.preview.id,
+    mode,
+    attach: mode === "nearest" ? "nearest" : "center",
+    point: mode === "contour" ? constrainToContour(state.preview, placement.anchor?.point) : centerPoint(state.preview),
+  };
   state.selectedGeometryId = state.preview.id;
   resetPicks();
   syncEditor();
@@ -2628,7 +2944,7 @@ function geometryFromFit(fit, points = []) {
     }
     if (max > drawRadius) drawRadius = max;
   }
-  const typeMap = { Kreis: "circle", Ebene: "plane", Linie: "line", Langloch: "slot", Zylinder: "cylinder", Kegel: "cone", Kugel: "sphere" };
+  const typeMap = { Kreis: "circle", Ebene: "plane", Surface: "plane", Linie: "line", Langloch: "slot", Zylinder: "cylinder", Kegel: "cone", Kugel: "sphere" };
   return {
     id: `geo-${Date.now().toString(36)}`,
     type: typeMap[fit.type] || "circle",
@@ -2665,6 +2981,13 @@ function probeApi() {
     },
     leaders() {
       return els.leaders.querySelectorAll("line").length;
+    },
+    leaderWorld(key) {
+      const point = anchorWorld(key);
+      return point ? { x: point.x, y: point.y, z: point.z } : null;
+    },
+    previewCenter() {
+      return state.preview?.center || null;
     },
     placementCount() {
       return Object.keys(state.setup?.placements || {}).length;
@@ -3343,13 +3666,18 @@ function setFootMode(mode) {
   const key = state.selectedId;
   const placement = state.setup?.placements?.[key];
   if (!placement) return;
-  const geometry = geometryForKey(key);
-  if (!geometry) mode = "mesh";
+  placement.pendingFoot = mode;
+  const geometry = geometryForKey(key) || (state.preview?.id ? state.preview : null);
   if (!geometry) {
-    if (placement.anchor?.point) placement.anchor = { kind: "point", mode: "mesh", point: placement.anchor.point };
+    syncDock();
+    return;
+  }
+  if (placement.anchor?.kind === "brush" || placement.anchor?.kind === "triangles") {
+    placement.anchor.mode = mode === "contour" ? "edge" : "centroid";
+    placement.anchor.point = mode === "contour" ? triangleEdgePoint() : surfaceAnchor(state.triangles);
   } else {
-    const point = mode === "contour" ? constrainToContour(geometry, placement.anchor?.point || centerPoint(geometry)) : placement.anchor?.point || null;
-    placement.anchor = { kind: "geometry", geometryId: geometry.id, mode, attach: mode === "nearest" ? "nearest" : "center", point };
+    const point = mode === "contour" ? constrainToContour(geometry, placement.anchor?.point || centerPoint(geometry)) : centerPoint(geometry);
+    placement.anchor = { kind: "geometry", geometryId: geometry.id, mode, attach: mode === "nearest" ? "nearest" : "center", point, preview: Boolean(state.preview && geometry.id === state.preview.id) };
   }
   if (els.footMode) els.footMode.value = geometry ? mode : "mesh";
   if (els.geoAttach && geometry) els.geoAttach.value = mode;
@@ -3386,6 +3714,22 @@ function updateStand(data, stale) {
 }
 
 function acceptLive(data) {
+  const previous = new Map((state.data?.characteristics || []).map((item) => [item.id, item]));
+  for (const item of data.characteristics || []) {
+    const prior = previous.get(item.id);
+    if (!prior) continue;
+    const incoming = humanText(item.name);
+    const kept = humanText(prior.name);
+    if (!incoming && kept) item.name = prior.name;
+    if (!item.objectName && prior.objectName) item.objectName = prior.objectName;
+    if (!item.controlName && prior.controlName) item.controlName = prior.controlName;
+    if (!item.measurements?.length && prior.measurements?.length) item.measurements = prior.measurements;
+    if (item.nominal === 0 && item.usl === 0 && item.lsl === 0 && (prior.nominal || prior.usl || prior.lsl) && !item.measurements?.length) {
+      item.nominal = prior.nominal;
+      item.usl = prior.usl;
+      item.lsl = prior.lsl;
+    }
+  }
   state.data = data;
   state.dataMode = "live";
   refreshFlagContents();
@@ -3821,6 +4165,7 @@ async function loadHashedModels(models, cachedOnly = false, onProgress) {
   }
   if (gen !== modelLoadGen) return;
   indexLoadedModel(state.model);
+  document.body.dataset.loadedModel = wanted.map((model) => model.hash).join(",");
   if (!cachedOnly && state.model.children.length) {
     frameModel(state.model, null);
     cameraIsSaved = false;
@@ -3952,7 +4297,7 @@ function placedMerkmal(key) {
 
 function confirmReady() {
   if (!state.edit || !state.selectedId) return false;
-  if (state.anchorMode === "triangles") return state.triangles.length > 0;
+  if (state.anchorMode === "triangles" || (state.selectMethod === "brush" && (state.tool === "Ebene" || state.tool === "Surface"))) return state.triangles.length > 0;
   if (state.tool === "point") return placedMerkmal(state.selectedId);
   if (state.picks.length) {
     if (state.tool === "Ebene" && state.planeKind === "polyline") return state.polylineClosed && Boolean(state.preview);
@@ -3967,7 +4312,9 @@ function confirmMerkmal() {
     return;
   }
   if (!confirmReady()) return;
-  if (state.anchorMode === "triangles") commitTriangles(true);
+  if (state.anchorMode === "triangles" || state.selectMethod === "brush") commitTriangles(true);
+  const brushAnchor = state.setup?.placements?.[state.selectedId]?.anchor;
+  if (brushAnchor?.kind === "brush") delete brushAnchor.preview;
   if (state.preview) confirmPreview();
   markDirty();
   const keys = Object.keys(state.setup?.placements || {});
@@ -4041,7 +4388,9 @@ function syncDock() {
   for (const button of document.querySelectorAll("#type-seg [data-tool]")) {
     button.classList.toggle("on", button.dataset.tool === state.tool);
   }
-  const foot = state.setup?.placements?.[state.selectedId]?.anchor?.mode || "center";
+  const foot = state.setup?.placements?.[state.selectedId]?.pendingFoot
+    || state.setup?.placements?.[state.selectedId]?.anchor?.mode
+    || "center";
   for (const button of document.querySelectorAll("#foot-seg [data-foot]")) {
     button.classList.toggle("on", button.dataset.foot === foot);
   }
@@ -4069,7 +4418,15 @@ function syncDock() {
   const triTools = document.getElementById("triangle-tools");
   if (triTools) triTools.hidden = state.anchorMode !== "triangles";
   const triButton = document.getElementById("anchor-triangles");
-  if (triButton) triButton.hidden = !allowsTriangles();
+  if (triButton) triButton.hidden = true;
+  const methodSeg = document.getElementById("method-seg");
+  const brushTools = document.getElementById("brush-tools");
+  const surfaceLike = state.anchorMode === "geometry" && (state.tool === "Ebene" || state.tool === "Surface");
+  if (methodSeg) methodSeg.hidden = !surfaceLike;
+  if (brushTools) brushTools.hidden = !(surfaceLike && state.selectMethod === "brush");
+  for (const button of document.querySelectorAll("#method-seg [data-method]")) {
+    button.classList.toggle("on", button.dataset.method === state.selectMethod);
+  }
   for (const button of document.querySelectorAll("#anchor-seg [data-anchor]")) {
     button.classList.toggle("on", button.dataset.anchor === state.anchorMode);
   }
@@ -4325,6 +4682,8 @@ async function saveCurrentView() {
     await saveNamedView();
     return;
   }
+  const appearance = document.getElementById("appearance");
+  if (appearance) appearance.open = true;
   if (els.viewDialog) els.viewDialog.hidden = false;
   els.viewName?.focus();
 }
