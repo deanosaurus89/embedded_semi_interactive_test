@@ -28,6 +28,29 @@ import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
 const PAGE_VERSION = "1.3.1";
+const HELPER_ORIGIN = "http://localhost:8765";
+
+function helperOrigin() {
+  const host = location.hostname;
+  if (host === "localhost" || host === "127.0.0.1") return location.origin;
+  return HELPER_ORIGIN;
+}
+
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  try {
+    const raw = typeof input === "string" ? input : input.url;
+    const url = new URL(raw, location.href);
+    const same = url.origin === location.origin;
+    if (same && url.pathname.includes("/api/") && helperOrigin() !== location.origin) {
+      const next = new URL(HELPER_ORIGIN + url.pathname.slice(url.pathname.indexOf("/api/")) + url.search);
+      return nativeFetch(next.href, init);
+    }
+  } catch {
+    /* keep the original request */
+  }
+  return nativeFetch(input, init);
+};
 
 // Anchors and geometries are stored in the original OBJ coordinate system.
 // The mesh is not moved, so a raycast hit can be saved as-is.
@@ -1467,6 +1490,27 @@ function beginEdit() {
   markSelection();
 }
 
+function endPickModes() {
+  state.edit = false;
+  state.brushPainting = false;
+  state.triangleBrush = false;
+  state.reconnect = false;
+  state.editPoints = false;
+  pointerDown = null;
+  document.body.classList.remove("is-editing");
+  const brush = document.getElementById("brush-ring");
+  if (brush) brush.hidden = true;
+  const snap = document.getElementById("snap-hover");
+  if (snap) snap.hidden = true;
+  if (hoverMarker) hoverMarker.visible = false;
+  if (els.toast) {
+    els.toast.hidden = true;
+    els.toast.textContent = "";
+  }
+  clearTimeout(toastTimer);
+  if (controls) controls.enabled = !state.viewLocked;
+}
+
 function showViewMode() {
   if (!state.data) {
     toast("Choose a reference and features first.");
@@ -1480,17 +1524,15 @@ function showViewMode() {
     } catch {
       /* the view still switches; Fertig reports a save error */
     }
-    state.edit = false;
     state.draftPoints = [];
-    document.body.classList.remove("is-editing");
     if (els.editor) els.editor.hidden = true;
     const splitBar = document.getElementById("dock-split");
     if (splitBar) splitBar.hidden = true;
     state.viewLocked = true;
-    state.reconnect = false;
     syncViewLock();
     resetPicks();
   }
+  endPickModes();
   if (els.wizard) els.wizard.hidden = true;
   syncChrome();
   updateHint();
@@ -1510,14 +1552,12 @@ function finishEdit() {
   }
   state.saved = clone(state.setup);
   state.usingDraft = true;
-  state.edit = false;
   state.draftPoints = [];
-  document.body.classList.remove("is-editing");
   els.editor.hidden = true;
   state.viewLocked = true;
-  state.reconnect = false;
   syncViewLock();
   resetPicks();
+  endPickModes();
   syncChrome();
   updateHint();
   updateLeaders();
@@ -2223,7 +2263,7 @@ function placeBrushRing(event) {
 }
 
 function onViewPointerDown(event) {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || !state.edit) return;
   if (brushActive()) {
     if (state.geometryLocked && !state.editPoints) return;
     controls.enabled = false;
@@ -2848,6 +2888,7 @@ function lockGeometryInput() {
 }
 
 function onSurfaceClick(hit) {
+  if (!state.edit) return;
   if (state.geometryLocked && !state.editPoints && !state.reconnect) return;
   if (state.reconnect && state.selectedId) {
     const placement = state.setup.placements[state.selectedId] || (state.setup.placements[state.selectedId] = {});
@@ -4731,6 +4772,10 @@ function openIframeCode(name) {
 }
 
 async function saveCurrentView() {
+  endPickModes();
+  state.viewLocked = true;
+  syncViewLock();
+  if (els.editor) els.editor.hidden = true;
   if (state.session?.name && els.viewName) {
     els.viewName.value = state.session.name;
     await saveNamedView();

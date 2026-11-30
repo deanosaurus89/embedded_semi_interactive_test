@@ -865,9 +865,31 @@ function Handle-Api($ctx, [string]$Method, [string]$Path) {
   }
   Send-Json $ctx 404 @{ error = 'nicht gefunden' }
 }
+function Add-Cors($ctx) {
+  $origin = ''
+  try { $origin = [string]$ctx.Request.Headers['Origin'] } catch { $origin = '' }
+  if (-not $origin) { return }
+  $allow = $false
+  if ($origin -match '^https://[A-Za-z0-9.-]+\.github\.io$') { $allow = $true }
+  if ($origin -match '^http://localhost(:[0-9]+)?$') { $allow = $true }
+  if ($origin -match '^http://127\.0\.0\.1(:[0-9]+)?$') { $allow = $true }
+  if (-not $allow) { return }
+  $ctx.Response.Headers['Access-Control-Allow-Origin'] = $origin
+  $ctx.Response.Headers['Vary'] = 'Origin'
+  $ctx.Response.Headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+  $ctx.Response.Headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept'
+  $ctx.Response.Headers['Access-Control-Max-Age'] = '600'
+  $want = ''
+  try { $want = [string]$ctx.Request.Headers['Access-Control-Request-Private-Network'] } catch { $want = '' }
+  if ($want -eq 'true' -or $origin -match 'github\.io$') {
+    $ctx.Response.Headers['Access-Control-Allow-Private-Network'] = 'true'
+  }
+}
 function Handle-Request($ctx) {
+  Add-Cors $ctx
   $path = [string]$ctx.Request.Url.AbsolutePath
   $method = [string]$ctx.Request.HttpMethod
+  if ($method -eq 'OPTIONS') { $ctx.Response.StatusCode = 204; return }
   if ($path -eq '/' -or $path -eq '') { $path = '/index.html' }
   if ($path.StartsWith('/api/')) {
     if (-not $ctx.Request.IsLocal) { Send-Text $ctx 403 'nur localhost' 'text/plain; charset=utf-8'; return }
@@ -1142,6 +1164,7 @@ function Invoke-SelfTest {
   $Script:MockJson = { param($Url) return (Get-MockBody $Url) }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'SetUnhandledExceptionMode')) { throw 'Kein globaler Fehlerhandler' }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'log.txt')) { throw 'log.txt fehlt' }
+  if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'Access-Control-Allow-Private-Network')) { throw 'Private Network Access header fehlt' }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'Script:StatusForm')) { throw 'Fenster wird als Null geschlossen' }
   $listener = New-Object System.Net.HttpListener
   $listener.Prefixes.Add('http://127.0.0.1:8778/')

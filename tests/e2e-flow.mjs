@@ -159,7 +159,26 @@ for (const [selector, clicks, key, brush] of order) {
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-markers.png" });
 await page.click("#assign-confirm");
 await page.waitForSelector("#embed-open", { state: "visible" });
-await page.screenshot({ path: "/opt/cursor/artifacts/v131-topbar.png" });
+const point = await hitPoint();
+if (point) {
+  await page.evaluate((spot) => {
+    const view = document.getElementById("view");
+    const common = { bubbles: true, cancelable: true, clientX: spot.x, clientY: spot.y, button: 0, pointerId: 1, pointerType: "mouse" };
+    view.dispatchEvent(new PointerEvent("pointerdown", { ...common, buttons: 1 }));
+    view.dispatchEvent(new PointerEvent("pointerup", { ...common, buttons: 0 }));
+  }, point);
+}
+const viewClean = await page.evaluate(() => ({
+  brush: document.getElementById("brush-ring")?.hidden !== false,
+  snap: document.getElementById("snap-hover")?.hidden !== false,
+  toast: document.getElementById("toast")?.hidden !== false,
+  cursor: getComputedStyle(document.getElementById("view")).cursor,
+  editing: document.body.classList.contains("is-editing"),
+}));
+if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing || viewClean.cursor === "crosshair") {
+  throw new Error(JSON.stringify(viewClean));
+}
+await page.screenshot({ path: "/opt/cursor/artifacts/v131-view.png" });
 const flags = await page.locator("#flags").innerText();
 if (!flags.includes("Bore 1") || !flags.includes("Cp") || flags.includes("No values") || /[0-9a-f]{8}-[0-9a-f]{4}/i.test(flags)) {
   throw new Error(flags);
