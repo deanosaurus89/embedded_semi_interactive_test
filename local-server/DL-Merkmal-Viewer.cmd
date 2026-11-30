@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.3.0'
+$Script:Version = '1.3.1'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -78,7 +78,17 @@ function ConvertTo-PlainJson($Value) {
     foreach ($key in @($Value.Keys)) { $parts += ((ConvertTo-PlainJson ([string]$key)) + ':' + (ConvertTo-PlainJson $Value[$key])) }
     return '{' + ($parts -join ',') + '}'
   }
-  if ($Value -is [System.Collections.IEnumerable]) {
+  $props = @($Value.PSObject.Properties)
+  $isList = $Value -is [System.Collections.IList] -or $Value -is [System.Array]
+  if (-not $isList -and $props.Count -gt 0 -and -not ($Value -is [System.Collections.IEnumerable] -and $Value -is [string])) {
+    $named = @($props | Where-Object { $_.MemberType -eq 'NoteProperty' -or $_.MemberType -eq 'Property' })
+    if ($named.Count -gt 0 -and -not ($Value -is [System.Collections.IList])) {
+      $parts = @()
+      foreach ($p in $named) { $parts += ((ConvertTo-PlainJson ([string]$p.Name)) + ':' + (ConvertTo-PlainJson $p.Value)) }
+      return '{' + ($parts -join ',') + '}'
+    }
+  }
+  if ($Value -is [System.Collections.IList] -or $Value -is [System.Array]) {
     $parts = @()
     foreach ($item in $Value) { $parts += (ConvertTo-PlainJson $item) }
     return '[' + ($parts -join ',') + ']'
@@ -184,7 +194,10 @@ function Get-ProjectPage([string]$Q, [string]$Workspace, [int]$Top, [int]$Skip) 
   $json = Invoke-DlGet (Build-Url '/InspectorProjects' $p)
   if ($Script:MockJson -and ([int]$Script:MockCalls - $before) -ne 1) { throw 'Projektliste darf nur eine Seite laden' }
   $items = New-List
-  foreach ($x in @(Get-Rows $json)) {
+  $rows = Get-Rows $json
+  for ($ri = 0; $ri -lt $rows.Count; $ri++) {
+    $x = $rows[$ri]
+    if ($null -eq $x) { continue }
     $ws = ''
     if ($x.workspace) { $ws = As-Str $x.workspace.name }
     [void]$items.Add(@{ id = (As-Str $x.id); name = (As-Str $x.name); workspaceName = $ws })
@@ -1140,7 +1153,7 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.3.0"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.3.1"') { throw "Version falsch: $body" }
   $listed = $Script:StaticFiles -join ','
   if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }

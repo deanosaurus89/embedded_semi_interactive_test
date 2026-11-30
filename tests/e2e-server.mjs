@@ -4,15 +4,13 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 export const port = Number(process.env.E2E_PORT || 4199);
-let helperVersion = "1.3.0";
+let helperVersion = "1.3.1";
 
-const projects = [
-  ["proj-1", "Sim gauge A", "Plant 1"],
-  ["proj-2", "Sim gauge B", "Plant 1"],
-  ["proj-3", "Sim cover", "Plant 2"],
-  ["proj-4", "Sim bracket", "Plant 2"],
-  ["proj-5", "Sim plate", "Plant 3"],
-];
+const projects = Array.from({ length: 13 }, (_, index) => [
+  `proj-${index}`,
+  `Demo Cover Project ${index}`,
+  `Workspace ${index % 5}`,
+]);
 
 function quad(shift) {
   const z = shift;
@@ -90,7 +88,7 @@ export function startE2EServer() {
       const q = (url.searchParams.get("q") || "").toLowerCase();
       const matched = projects.filter((item) => item[1].toLowerCase().includes(q));
       const skip = Number(url.searchParams.get("skip") || 0);
-      const top = Math.min(3, Number(url.searchParams.get("top") || 20));
+      const top = Number(url.searchParams.get("top") || 20);
       const slice = matched.slice(skip, skip + top);
       const more = skip + slice.length < matched.length ? "skip" : "";
       return send(res, 200, {
