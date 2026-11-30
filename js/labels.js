@@ -1,14 +1,28 @@
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isGuid(value) {
+  return GUID.test(String(value || "").trim());
+}
+
+export function humanText(value) {
+  const text = String(value || "").trim();
+  if (!text || isGuid(text) || text === "undefined" || text === "null") return "";
+  return text;
+}
+
 export function controlLabel(control) {
-  const objectName = String(control?.objectName || "").trim();
-  const name = String(control?.name || control?.controlName || "").trim();
-  const id = String(control?.id || "");
-  const bare = !name || name === id || /^[0-9a-f]{8}-[0-9a-f-]{8,}$/i.test(name) || /^[0-9a-f]{16,}$/i.test(name);
-  if (name && !bare) {
-    if (!objectName || name === objectName || name.startsWith(`${objectName} / `)) return name;
-    return `${objectName} / ${name}`;
+  const objectName = humanText(control?.objectName);
+  const controlName = humanText(control?.controlName || control?.name);
+  const display = humanText(control?.displayName);
+  const given = humanText(control?.label);
+  if (objectName && controlName && controlName !== objectName && !controlName.startsWith(`${objectName} / `)) {
+    return `${objectName} / ${controlName}`;
   }
-  const given = String(control?.label || "").trim();
-  if (given && !/^[0-9a-f-]{16,}$/i.test(given)) return given;
+  if (controlName && !controlName.startsWith("unnamed")) return controlName;
+  if (objectName) return objectName;
+  if (display) return display;
+  if (given && !given.startsWith("unnamed") && !given.startsWith("unbenannt")) return given;
+  const id = String(control?.id || "");
   const short = id.replace(/-/g, "").slice(0, 8) || "?";
   return `unnamed (${short})`;
 }

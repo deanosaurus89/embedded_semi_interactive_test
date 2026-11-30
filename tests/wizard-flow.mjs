@@ -101,7 +101,7 @@ await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "dom
 await page.waitForSelector("#wizard:not([hidden])");
 const version = await page.$eval("#app-version", (el) => el.textContent.trim());
 const noteHidden = await page.$eval("#demo-note", (el) => el.hidden);
-if (version !== "1.0.0" || !noteHidden) throw new Error(`Start falsch version=${version} note=${noteHidden}`);
+if (!version.includes("Page 1.3.0") || !version.includes("Helper 1.0.0") || !noteHidden) throw new Error(`Start falsch version=${version} note=${noteHidden}`);
 await page.type("#project-q", "Projekt");
 await page.click("#project-search");
 await page.waitForSelector("#project-results button");

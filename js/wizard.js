@@ -43,6 +43,8 @@ const picked = {
   models: [],
   controls: [],
   skip: 0,
+  more: "",
+  pageSize: 20,
   total: 0,
 };
 
@@ -81,10 +83,14 @@ export function startWizard({ apply, previewModels, onStep }) {
   els.save.addEventListener("click", () => saveSettings().catch((error) => fail(error)));
   els.search.addEventListener("click", () => {
     picked.skip = 0;
+    picked.more = "";
     searchProjects().catch((error) => fail(error));
   });
   els.more.addEventListener("click", () => {
-    picked.skip += 20;
+    if (!picked.more || picked.more === "skip") {
+      picked.skip += picked.pageSize || 20;
+      picked.more = "";
+    }
     searchProjects().catch((error) => fail(error));
   });
   els.q.addEventListener("keydown", (event) => {
@@ -207,9 +213,12 @@ async function searchProjects() {
   params.set("workspace", els.ws.value.trim());
   params.set("top", "20");
   params.set("skip", String(picked.skip));
+  if (picked.more && picked.more !== "skip") params.set("more", picked.more);
   const page = await api(`/api/projects?${params.toString()}`);
   picked.total = Number(page.total) || 0;
-  if (picked.skip === 0) els.projects.replaceChildren();
+  picked.more = page.more || "";
+  picked.pageSize = Number(page.top) || 20;
+  if (picked.skip === 0 && !params.get("more")) els.projects.replaceChildren();
   for (const project of page.items || []) {
     const button = document.createElement("button");
     button.type = "button";
@@ -224,7 +233,8 @@ async function searchProjects() {
     item.textContent = "No project.";
     els.projects.append(item);
   }
-  els.more.hidden = picked.skip + (page.items || []).length >= picked.total;
+  const shown = els.projects.querySelectorAll("button").length;
+  els.more.hidden = !picked.more && shown >= picked.total;
 }
 
 async function chooseProject(project) {
@@ -238,7 +248,7 @@ async function chooseProject(project) {
   els.templates.replaceChildren();
   els.pieces.replaceChildren();
   els.pieceSearch.hidden = list.length > 0;
-  els.showPieces.hidden = list.length === 0;
+  els.showPieces.hidden = false;
   if (!list.length) {
     els.choiceTitle.textContent = `${project.name}: no part template. Live data will use only parts of this project that have no template and the same control ids as the chosen part.`;
     showPanel("choice");
@@ -272,6 +282,7 @@ async function loadPieces() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = piece.name || piece.id;
+    button.dataset.id = piece.id;
     button.addEventListener("click", () => choosePiece(piece).catch((error) => fail(error)));
     const item = document.createElement("li");
     item.append(button);
@@ -295,6 +306,23 @@ async function chooseTemplate(template) {
 async function choosePiece(piece) {
   picked.template = null;
   picked.piece = piece;
+  for (const button of els.pieces.querySelectorAll("button")) {
+    button.classList.toggle("is-on", button.dataset.id === piece.id);
+  }
+  const status = document.getElementById("piece-status");
+  if (status) status.textContent = `Loading ${piece.name || "part"} …`;
+  const models = await api(`/api/pieces/${encodeURIComponent(piece.id)}/models`);
+  picked.models = Array.isArray(models) ? models : models.items || [];
+  const chosen = [];
+  const seen = new Set();
+  for (const model of picked.models) {
+    if (!model.hash || seen.has(model.hash) || Number(model.sizeBytes) > HUGE_BYTES) continue;
+    seen.add(model.hash);
+    chosen.push({ name: model.name, hash: model.hash, sizeBytes: Number(model.sizeBytes) || 0 });
+  }
+  picked.chosen = chosen;
+  await onPreview(chosen);
+  if (status) status.textContent = `Reference: ${piece.name || piece.id}`;
   await showModels(piece.id);
 }
 
@@ -313,11 +341,15 @@ async function showModels(pieceId) {
     label.className = "pick";
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = !duplicate && !large && !huge;
+    box.checked = !duplicate && !huge;
     box.dataset.hash = model.hash;
     box.dataset.name = model.name;
     box.dataset.size = String(Number(model.sizeBytes) || 0);
     box.addEventListener("change", () => {
+      if (box.checked) {
+        for (const other of els.models.querySelectorAll("input")) if (other !== box) other.checked = false;
+      }
+      label.classList.toggle("sel", box.checked);
       previewNow().catch((error) => fail(error));
     });
     const text = document.createElement("span");
@@ -430,7 +462,7 @@ function renderControls(controls) {
       const chosen = els.controls.querySelectorAll("input:checked").length;
       if (chosen > cap) {
         box.checked = false;
-        fail(new Error(cap === 10 ? "At most 10 features. Small labels allow 20." : "At most 20 features."));
+        fail(new Error(cap === 10 ? "At most 10 features. Small annotations allow 20." : "At most 20 features."));
       }
       updateCap();
     });
@@ -468,6 +500,9 @@ function updateCap() {
 }
 
 function selectedModels() {
+  if (picked.chosen?.length && !els.models.querySelector("input:checked")) {
+    return picked.chosen.map((model) => ({ name: model.name, hash: model.hash }));
+  }
   const out = [];
   const seen = new Set();
   for (const box of els.models.querySelectorAll("input:checked")) {

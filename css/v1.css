@@ -38,7 +38,7 @@ html, body { background: var(--bg); color: var(--ink); }
 .steps { flex: 0 1 auto; min-width: 0; }
 .steps button { padding: 4px 7px; font-size: 12px; gap: 4px; }
 .steps button b { width: 18px; height: 18px; font-size: 11px; }
-.head-meta { flex: 0 1 200px; min-width: 0; overflow: hidden; flex-wrap: nowrap; white-space: nowrap; }
+.head-meta { flex: 1 1 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; white-space: nowrap; }
 .part-name { overflow: hidden; text-overflow: ellipsis; }
 .modes, #more-menu { flex: none; }
 .modes button { padding: 6px 12px; white-space: nowrap; }
@@ -47,11 +47,15 @@ html, body { background: var(--bg); color: var(--ink); }
   font-weight: 700;
   font-size: 16px;
   white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
 }
 .brand small, #app-version {
   font-weight: 400;
   color: var(--mute);
-  margin-left: 6px;
+  margin-left: 0;
+  font-size: 11px;
   background: none;
   padding: 0;
   letter-spacing: 0;
@@ -318,9 +322,9 @@ body.is-editing #view-lock { display: none; }
 
 #editor {
   width: auto;
-  height: 300px;
-  max-height: 46vh;
-  overflow: auto;
+  height: var(--panel-h, 280px);
+  max-height: 70vh;
+  overflow: hidden;
   border-right: 0;
   border-top: 1px solid var(--line);
   background: #fff;

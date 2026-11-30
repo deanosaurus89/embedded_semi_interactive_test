@@ -1,3 +1,5 @@
+import { controlLabel } from "./labels.js";
+
 // Loads characteristic JSON and refreshes it. No network policy lives here:
 // the caller passes URLs. A localhost page prefers /data/live-measurements.json
 // and otherwise stays on the example file.
@@ -20,7 +22,7 @@ export function normalizeMeasurements(raw) {
   }
   const characteristics = raw.characteristics.filter(validCharacteristic).map((characteristic) => ({
     id: String(characteristic.id),
-    name: String(characteristic.name || characteristic.id),
+    name: controlLabel(characteristic),
     objectName: characteristic.objectName ? String(characteristic.objectName) : "",
     controlName: characteristic.controlName ? String(characteristic.controlName) : "",
     displayName: characteristic.displayName ? String(characteristic.displayName) : "",
@@ -72,7 +74,7 @@ function normalizeSample(sample, pieceNames) {
   return {
     pieceId,
     pieceName: sample.pieceName ? String(sample.pieceName) : known?.name || pieceId,
-    value: Number(sample.value),
+    value: Number(sample.value ?? sample.measured),
     timestamp: sample.timestamp ? String(sample.timestamp) : known?.timestamp,
     creationDateUser: sample.creationDateUser
       ? String(sample.creationDateUser)
@@ -112,7 +114,8 @@ function validCharacteristic(characteristic) {
 }
 
 function isFiniteNumber(value) {
-  return typeof value === "number" && Number.isFinite(value);
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(number);
 }
 
 function positiveSeconds(value) {
