@@ -84,7 +84,7 @@ page.setDefaultTimeout(60000);
 await page.goto(`http://127.0.0.1:${port}/index.html?view=ansicht-1`, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(() => {
   const stand = document.getElementById("stand-badge");
-  return stand && !stand.hidden && stand.textContent.includes("veraltet");
+  return stand && !stand.hidden && stand.textContent.includes("stale");
 });
 const header = await page.evaluate(() => ({
   version: document.getElementById("app-version").textContent.trim(),
@@ -98,7 +98,7 @@ const header = await page.evaluate(() => ({
 if (header.version !== "0.8.0" || !header.view.includes("ansicht-1") || !header.part.includes("Projekt Eins") || !header.template.includes("Stand B")) {
   throw new Error(`Kopf falsch ${JSON.stringify(header)}`);
 }
-if (!header.stand.includes("Stand:") || !header.stand.includes("veraltet") || !header.demo) throw new Error(`Stand falsch ${JSON.stringify(header)}`);
+if (!header.stand.includes("As of:") || !header.stand.includes("stale") || !header.demo) throw new Error(`Stand falsch ${JSON.stringify(header)}`);
 if (!header.value.includes("1,01") && !header.value.includes("1.01")) throw new Error(`Istwert fehlt ${header.value}`);
 await page.screenshot({ path: shot });
 await browser.close();

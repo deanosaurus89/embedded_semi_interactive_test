@@ -17,7 +17,7 @@ if (series.bars.length !== 18) throw new Error(`Monate fehlen: ${series.bars.len
 if (series.total !== 180) throw new Error(`Summe falsch: ${series.total}`);
 
 const chip = chipLabel({ grain: "month", bars: series.bars, from: "2025-03-01", to: "2025-06-30", count: 25 });
-if (chip !== "03.2025 – 06.2025 · 40 Teile") throw new Error(chip);
+if (chip !== "2025-03 – 2025-06 · 40 parts") throw new Error(chip);
 
 const pieces = bucketsFromPieces([
   { measurements: [

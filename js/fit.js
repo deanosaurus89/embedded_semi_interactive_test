@@ -560,7 +560,7 @@ export function fitType(type, points, normals, robustFit = true) {
       case "Langloch": return pp.length <= 4 ? constructSlot(pp) : fitSlot(pp, nn.length ? unit(centroid(nn)) : fitPlane(pp).normal);
       case "Kegel": return pp.length <= 4 ? constructCone(pp) : fitCone(pp, nn.length ? nn : pp.map(() => [0, 0, 1]));
       case "Linie": return pp.length <= 2 ? constructLine(pp) : fitLine(pp);
-      default: throw new Error("Typ nicht ausgleichbar: " + type);
+      default: throw new Error("Cannot fit type: " + type);
     }
   };
   return robustFit && type !== "Linie" ? robust(run, points, normals, 3) : run(points, normals);
@@ -607,15 +607,16 @@ export function autoFit(points, normals) {
 }
 
 export function formatFit(fit) {
-  const mm = (value) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
-  const bits = [fit.type];
+  const mm = (value) => new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  const names = { Linie: "Line", Kreis: "Circle", Ebene: "Plane", Kugel: "Sphere", Zylinder: "Cylinder", Kegel: "Cone", Langloch: "Slot" };
+  const bits = [names[fit.type] || fit.type];
   if (fit.endRadius != null && fit.radius != null && Math.abs(fit.endRadius - fit.radius) > 1e-3) {
-    bits.push(`Durchmesser ${mm(2 * fit.radius)} / ${mm(2 * fit.endRadius)} mm`);
-  } else if (fit.diameter) bits.push(`Durchmesser ${mm(fit.diameter)} mm`);
-  else if (fit.radius) bits.push(`Radius ${mm(fit.radius)} mm`);
-  if (fit.length) bits.push(`Laenge ${mm(fit.length)} mm`);
-  if (fit.width && fit.type === "Langloch") bits.push(`Breite ${mm(fit.width)} mm`);
-  if (fit.halfAngle) bits.push(`Winkel ${mm(fit.halfAngle * 180 / Math.PI)} Grad`);
-  bits.push(`Form ${mm(fit.form)} mm`);
+    bits.push(`diameter ${mm(2 * fit.radius)} / ${mm(2 * fit.endRadius)} mm`);
+  } else if (fit.diameter) bits.push(`diameter ${mm(fit.diameter)} mm`);
+  else if (fit.radius) bits.push(`radius ${mm(fit.radius)} mm`);
+  if (fit.length) bits.push(`length ${mm(fit.length)} mm`);
+  if (fit.width && fit.type === "Langloch") bits.push(`width ${mm(fit.width)} mm`);
+  if (fit.halfAngle) bits.push(`angle ${mm(fit.halfAngle * 180 / Math.PI)} deg`);
+  bits.push(`form ${mm(fit.form)} mm`);
   return bits.join(" · ");
 }

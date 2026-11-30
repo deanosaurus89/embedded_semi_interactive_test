@@ -131,7 +131,7 @@ export class ViewCube {
     this.cube.add(this.hl);
     this.el = document.createElement("div");
     this.el.id = "navcube";
-    this.el.title = "Ansicht: Flaeche, Kante oder Ecke";
+    this.el.title = "View: face, edge, or corner";
     host.appendChild(this.el);
     const dirAt = (event) => {
       this.syncCam();

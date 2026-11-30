@@ -24,6 +24,7 @@ export function normalizeMeasurements(raw) {
     objectName: characteristic.objectName ? String(characteristic.objectName) : "",
     controlName: characteristic.controlName ? String(characteristic.controlName) : "",
     displayName: characteristic.displayName ? String(characteristic.displayName) : "",
+    type: characteristic.type ? String(characteristic.type) : "",
     unit: characteristic.unit || "mm",
     nominal: Number(characteristic.nominal),
     usl: Number(characteristic.usl),
@@ -60,7 +61,7 @@ function normalizePart(part) {
     : null;
   return {
     id: source.id ? String(source.id) : "part",
-    name: source.name ? String(source.name) : "Bauteil",
+    name: source.name ? String(source.name) : "Part",
     template,
   };
 }
@@ -91,13 +92,13 @@ function exampleProperties(sample, pieceId) {
   }
   const tail = pieceId.replace(/\D/g, "") || "1000";
   const machines = ["CMM-1", "CMM-2", "CMM-3"];
-  const shifts = ["Frueh", "Spaet", "Nacht"];
+  const shifts = ["Early", "Late", "Night"];
   const n = Number(tail) || 1000;
   return {
-    Auftrag: `AUF-${tail}`,
-    Maschine: machines[n % machines.length],
-    Pruefer: "M. Beispiel",
-    Schicht: shifts[n % shifts.length],
+    Order: `AUF-${tail}`,
+    Machine: machines[n % machines.length],
+    Inspector: "M. Example",
+    Shift: shifts[n % shifts.length],
   };
 }
 

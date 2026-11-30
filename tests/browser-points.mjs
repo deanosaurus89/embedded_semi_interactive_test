@@ -85,7 +85,7 @@ const cylinder = await page.evaluate(() => ({
   preview: window.__probe.preview,
 }));
 cylinder.hint = hint;
-if (!hint.includes("Punkt 4 von 4") || !hint.includes("in der Tiefe")) {
+if (!hint.includes("point 4 of 4") || !hint.includes("along the depth")) {
   throw new Error(`Hinweis fehlt: ${hint}`);
 }
 await page.evaluate(() => {

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <title>Merkmal-Viewer</title>
+    <title>Feature Viewer</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231b2330'/%3E%3Cpath d='M2 12 L8 3 L14 12' fill='none' stroke='%232563eb' stroke-width='1.6'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="css/v1.css" />
@@ -20,122 +20,126 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Merkmal-Viewer <small id="app-version">1.1.0</small></div>
-        <nav id="steps" class="steps" aria-label="Schritte"></nav>
+        <div class="brand">Feature Viewer <small id="app-version">1.2.0</small></div>
+        <nav id="steps" class="steps" aria-label="Steps"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
           <span class="badge" id="view-badge" hidden></span>
           <span class="badge" id="template-badge" hidden></span>
-          <span class="badge" id="data-badge">Beispieldaten</span>
+          <span class="badge" id="data-badge">Sample data</span>
           <span class="badge" id="stand-badge" hidden></span>
-          <span class="badge is-published" id="setup-badge">Veröffentlichte Ansicht</span>
+          <span class="badge is-published" id="setup-badge">Published view</span>
         </div>
         <div class="spacer"></div>
         <details id="more-menu">
-          <summary>Mehr</summary>
+          <summary>More</summary>
           <div class="more-panel">
-            <button type="button" id="view-save" hidden>Ansicht speichern</button>
-            <button type="button" id="view-open" hidden>Ansicht öffnen</button>
-            <button type="button" id="change-selection" hidden>Auswahl ändern</button>
-            <button type="button" id="export" title="Einrichtung als JSON exportieren">Export</button>
-            <button type="button" id="import" title="Einrichtung importieren, nur dieser Rechner">Import</button>
+            <button type="button" id="view-save" hidden>Save view</button>
+            <button type="button" id="view-open" hidden>Open view</button>
+            <button type="button" id="change-selection" hidden>Change selection</button>
+            <button type="button" id="export" title="Download the setup as JSON">Export</button>
+            <button type="button" id="import" title="Import a setup on this computer only">Import</button>
             <input id="import-file" type="file" accept="application/json,.json" hidden />
-            <button type="button" id="reset" title="Lokalen Entwurf löschen und die veröffentlichte Ansicht laden">Zurücksetzen</button>
-            <button type="button" id="iframe-code">iframe-Code</button>
-            <button type="button" id="discard" hidden>Verwerfen</button>
+            <button type="button" id="reset" title="Delete the local draft and load the published view">Reset</button>
+            <button type="button" id="iframe-code">Embed code</button>
+            <button type="button" id="discard" hidden>Discard</button>
           </div>
         </details>
-        <div class="modes" role="group" aria-label="Modus">
-          <button type="button" id="prepare" aria-pressed="false">Vorbereiten</button>
-          <button type="button" id="mode-view" aria-pressed="true">Ansicht</button>
+        <div class="modes" role="group" aria-label="Mode">
+          <button type="button" id="prepare" aria-pressed="false">Prepare</button>
+          <button type="button" id="mode-view" aria-pressed="true">View</button>
         </div>
+        <button type="button" id="embed-open">Embed code</button>
+        <button type="button" id="save-view-main" hidden>Save view</button>
+        <span class="badge" id="unsaved" hidden>Unsaved changes</span>
       </header>
-      <p id="demo-note" class="demo-note" hidden>Beispielansicht ohne Helfer. Eigene Projekte: DL-Merkmal-Viewer starten (localhost:8765).</p>
+      <p id="demo-note" class="demo-note" hidden>Sample view without the helper. For your own projects, start DL-Merkmal-Viewer (localhost:8765).</p>
       <div id="workspace">
         <div id="stage">
-          <canvas id="view" aria-label="3D-Ansicht des Bauteils"></canvas>
+          <canvas id="view" aria-label="3D view of the part"></canvas>
+          <div id="snap-hover" hidden></div>
           <svg id="leaders" aria-hidden="true"></svg>
           <div id="flags"></div>
-          <p id="nav-hint" class="navhint">Drehen: linke Maustaste · Verschieben: mittlere oder rechte Maustaste · Zoom: Mausrad · Klick setzt einen Punkt</p>
+          <p id="nav-hint" class="navhint">Orbit: left mouse button · Pan: middle or right mouse button · Zoom: wheel · Click sets a point</p>
           <div id="stats" class="statsbox" hidden>
-            Gemessene Teile gesamt<br />
+            Measured parts<br />
             <b id="stats-total">0</b> <span id="stats-span"></span>
           </div>
-          <button type="button" id="view-lock" class="lock is-locked" aria-pressed="true">Ansicht fixiert</button>
+          <button type="button" id="view-lock" class="lock is-locked" aria-pressed="true">Unlock view</button>
           <div id="load-progress" hidden>
             <div id="load-progress-bar"><i></i></div>
-            <span id="load-progress-label">Modell wird geladen …</span>
+            <span id="load-progress-label">Loading the model …</span>
           </div>
           <p id="hint" class="hint" hidden></p>
           <p id="toast" class="toast" role="status" hidden></p>
           <div id="loading" role="status" aria-live="polite">
             <div class="spinner" aria-hidden="true"></div>
-            <p id="loading-text">Modell wird geladen …</p>
-            <button type="button" id="load-retry" hidden>Erneut versuchen</button>
+            <p id="loading-text">Loading the model …</p>
+            <button type="button" id="load-retry" hidden>Try again</button>
           </div>
         </div>
         <aside id="wizard" hidden>
           <div class="wizard-head">
-            <h2>Projekt öffnen</h2>
-            <button type="button" id="wizard-settings">Einstellungen</button>
+            <h2>Open a project</h2>
+            <button type="button" id="wizard-settings">Settings</button>
           </div>
           <p id="wizard-error" class="note" hidden></p>
           <section id="wizard-settings-panel" hidden>
-            <label>Server-URL <input id="settings-server" type="url" autocomplete="off" placeholder="https://server.example" /></label>
-            <label>Token <input id="settings-token" type="password" autocomplete="new-password" placeholder="leer lassen, um das gespeicherte Token zu behalten" /></label>
-            <label>Intervall (Sekunden) <input id="settings-poll" type="number" min="5" max="3600" step="5" value="60" /></label>
-            <p class="note">Das Token bleibt auf diesem Rechner (DPAPI) und wird nicht an die Seite zurückgegeben.</p>
-            <button type="button" id="settings-save">Speichern</button>
+            <label>Server URL <input id="settings-server" type="url" autocomplete="off" placeholder="https://server.example" /></label>
+            <label>Token <input id="settings-token" type="password" autocomplete="new-password" placeholder="leave empty to keep the saved token" /></label>
+            <label>Interval (seconds) <input id="settings-poll" type="number" min="5" max="3600" step="5" value="60" /></label>
+            <p class="note">The token stays on this computer (DPAPI) and is not sent back to the page.</p>
+            <button type="button" id="settings-save">Save</button>
           </section>
           <div class="sheet-body">
             <section data-panel="search">
-              <p class="sheet-lead">Tippe einen Teil des Namens.</p>
-              <label>Projektname <input id="project-q" type="search" placeholder="Projektname …" /></label>
+              <p class="sheet-lead">Type part of the name.</p>
+              <label>Project name <input id="project-q" type="search" placeholder="Project name …" /></label>
               <label>Workspace <input id="project-ws" type="search" placeholder="optional" /></label>
               <div class="wizard-row">
-                <button type="button" id="project-search" class="primary">Suchen</button>
-                <button type="button" id="project-more" hidden>Weitere</button>
+                <button type="button" id="project-search" class="primary">Search</button>
+                <button type="button" id="project-more" hidden>More</button>
               </div>
               <ul id="project-results" class="pick-list"></ul>
             </section>
             <section data-panel="choice" hidden>
               <p id="choice-title" class="sheet-lead"></p>
               <ul id="template-results" class="pick-list"></ul>
-              <button type="button" id="show-pieces" hidden>Teil ohne Vorlage</button>
+              <button type="button" id="show-pieces" hidden>Part without a template</button>
               <div id="piece-search" hidden>
-                <label>Teilname <input id="piece-q" type="search" /></label>
-                <button type="button" id="piece-go">Teile suchen</button>
+                <label>Part name <input id="piece-q" type="search" /></label>
+                <button type="button" id="piece-go">Search parts</button>
               </div>
               <ul id="piece-results" class="pick-list"></ul>
-              <p class="note">Ohne Vorlage? Dann wird hier direkt ein Teil gewählt.</p>
+              <p class="note">No template? Pick a part directly.</p>
             </section>
             <section data-panel="models" hidden>
-              <p class="sheet-lead">Antippen – das Modell erscheint sofort links.</p>
-              <p class="note">Jedes Referenzobjekt bleibt in seinen eigenen Koordinaten. Gleiche Datei (gleicher Hash) wird nur einmal geladen. Baugruppe: mehrere Objekte möglich.</p>
+              <p class="sheet-lead">Click a reference — the model appears on the left immediately.</p>
+              <p class="note">Each reference keeps its own coordinates. The same file (same hash) is downloaded once. An assembly can include several objects.</p>
               <ul id="model-results" class="pick-list"></ul>
             </section>
             <section data-panel="controls" hidden>
-              <p class="sheet-lead">Welche sollen im 3D erscheinen? <span id="control-cap" class="limit">0 / 10</span></p>
-              <input id="control-q" class="search" type="search" placeholder="Filtern: Objekt oder Merkmal …" />
-              <div class="ctrhead"><span></span><span>Objekt</span><span>Merkmal</span><span>Typ</span></div>
+              <p class="sheet-lead">Which features should appear in 3D? <span id="control-cap" class="limit">0 / 10</span></p>
+              <input id="control-q" class="search" type="search" placeholder="Filter by object or feature …" />
+              <div class="ctrhead"><span></span><span>Object</span><span>Feature</span><span>Type</span></div>
               <ul id="control-results" class="pick-list"></ul>
             </section>
           </div>
           <div class="sheet-foot">
-            <button type="button" id="wizard-back" class="ghost">← Zurück</button>
-            <label class="checkline" id="small-wrap"><input id="small-labels" type="checkbox" /> Kleine Labels (bis 20)</label>
+            <button type="button" id="wizard-back" class="ghost">← Back</button>
+            <label class="checkline" id="small-wrap"><input id="small-labels" type="checkbox" /> Small labels (up to 20)</label>
             <div class="spacer"></div>
-            <button type="button" id="models-next" class="primary big" hidden>Weiter: Merkmale →</button>
-            <button type="button" id="controls-apply" class="primary big" hidden>Platzieren →</button>
+            <button type="button" id="models-next" class="primary big" hidden>Next: features →</button>
+            <button type="button" id="controls-apply" class="primary big" hidden>Place →</button>
           </div>
         </aside>
       </div>
       <aside id="editor" hidden>
         <div class="rail">
-          <span id="assign-step" class="prog">Merkmal</span>
+          <span id="assign-step" class="prog">Feature</span>
           <div class="bar" aria-hidden="true"><i id="assign-bar"></i></div>
           <div id="merkmal-chips" class="chips"></div>
-          <button type="button" id="reconnect" hidden>Linie neu verbinden</button>
+          <button type="button" id="reconnect" hidden>Reconnect leader</button>
         </div>
         <div class="work">
           <div class="blk act" id="blk-type">
@@ -143,125 +147,138 @@
               <span class="sw" id="assign-swatch"></span>
               <div>
                 <div class="t" id="assign-name"></div>
-                <div class="s">Farbe = Geometrie im 3D</div>
+                <div class="s">Color = geometry in 3D</div>
               </div>
             </div>
-            <h4><span class="n">1</span>Was antasten?</h4>
+            <h4><span class="n">1</span>Label anchor</h4>
+            <div class="seg" id="anchor-seg">
+              <button type="button" data-anchor="geometry">Geometry</button>
+              <button type="button" data-anchor="point">Point</button>
+              <button type="button" data-anchor="triangles" id="anchor-triangles" hidden>Triangles</button>
+            </div>
             <div class="seg" id="type-seg">
-              <button type="button" data-tool="point"><span class="ic">•</span>Punkt</button>
-              <button type="button" data-tool="Linie"><span class="ic">╱</span>Linie</button>
-              <button type="button" data-tool="Kreis"><span class="ic">◯</span>Kreis</button>
-              <button type="button" data-tool="Ebene"><span class="ic">▱</span>Ebene</button>
-              <button type="button" data-tool="Zylinder"><span class="ic">⌭</span>Zylinder</button>
-              <button type="button" data-tool="Kegel"><span class="ic">△</span>Kegel</button>
-              <button type="button" data-tool="Kugel"><span class="ic">●</span>Kugel</button>
-              <button type="button" data-tool="Langloch"><span class="ic">⬭</span>Langloch</button>
+              <button type="button" data-tool="point" hidden><span class="ic">•</span>Point</button>
+              <button type="button" data-tool="Linie"><span class="ic">╱</span>Line</button>
+              <button type="button" data-tool="Kreis"><span class="ic">◯</span>Circle</button>
+              <button type="button" data-tool="Ebene"><span class="ic">▱</span>Plane</button>
+              <button type="button" data-tool="Zylinder"><span class="ic">⌭</span>Cylinder</button>
+              <button type="button" data-tool="Kegel"><span class="ic">△</span>Cone</button>
+              <button type="button" data-tool="Kugel"><span class="ic">●</span>Sphere</button>
+              <button type="button" data-tool="Langloch"><span class="ic">⬭</span>Slot</button>
             </div>
             <label id="geometry-type-wrap" class="sr-only">
-              Art
+              Kind
               <select id="tool">
-                <option value="point">Punkt</option>
-                <option value="Linie">Linie</option>
-                <option value="Ebene">Ebene</option>
-                <option value="Kreis">Kreis</option>
-                <option value="Langloch">Langloch</option>
-                <option value="Zylinder">Zylinder</option>
-                <option value="Kegel">Kegel</option>
-                <option value="Kugel">Kugel</option>
+                <option value="point">Point</option>
+                <option value="Linie">Line</option>
+                <option value="Ebene">Plane</option>
+                <option value="Kreis">Circle</option>
+                <option value="Langloch">Slot</option>
+                <option value="Zylinder">Cylinder</option>
+                <option value="Kegel">Cone</option>
+                <option value="Kugel">Sphere</option>
               </select>
             </label>
             <div id="plane-tools" hidden>
               <label>
-                Ebene
+                Plane
                 <select id="plane-kind">
-                  <option value="quad">4 Punkte</option>
-                  <option value="polyline">Linienzug</option>
+                  <option value="quad">4 points</option>
+                  <option value="polyline">Polyline</option>
                 </select>
               </label>
-              <p id="plane-hint" class="note" hidden>Klick auf den ersten Punkt schliesst den Linienzug</p>
-              <button type="button" id="plane-close" hidden>Schliessen</button>
+              <p id="plane-hint" class="note" hidden>Click the first point to close the polyline</p>
+              <button type="button" id="plane-close" hidden>Close</button>
+            </div>
+            <div id="triangle-tools" hidden>
+              <p class="note">Click a triangle to toggle it. Shift-drag adds several.</p>
+              <div class="seg" id="tri-foot">
+                <button type="button" data-tri="centroid">Centroid</button>
+                <button type="button" data-tri="edge">Edge</button>
+              </div>
+              <button type="button" id="tri-clear">Clear</button>
             </div>
           </div>
           <div class="blk" id="blk-points">
-            <h4><span class="n">2</span>Punkte im 3D klicken</h4>
+            <h4><span class="n">2</span>Click points in 3D</h4>
             <div id="point-slots" class="slots"></div>
-            <p id="pick-status" class="note">Ein Klick auf das Modell setzt den Fußpunkt.</p>
+            <p id="pick-status" class="note">Click the model to set the anchor.</p>
+            <label class="checkline"><input id="snap" type="checkbox" checked /> Snap to vertices</label>
             <p id="fit-summary" class="note"></p>
             <div id="fit-preview">
               <div class="row-buttons">
-                <button type="button" id="fit-undo">↶ Rückgängig</button>
-                <button type="button" id="fit-cancel">Neu</button>
-                <button type="button" id="fit-ok" hidden>Übernehmen</button>
-                <button type="button" id="fit-more" hidden>Weiterer Punkt</button>
+                <button type="button" id="fit-undo">Undo</button>
+                <button type="button" id="fit-cancel">Clear</button>
+                <button type="button" id="fit-ok" hidden>Apply</button>
+                <button type="button" id="fit-more" hidden>Extra point</button>
               </div>
             </div>
           </div>
           <div class="blk dis" id="blk-foot">
-            <h4><span class="n">3</span>Fußpunkt der Linie</h4>
+            <h4><span class="n">3</span>Leader foot</h4>
             <div class="seg" id="foot-seg">
-              <button type="button" data-foot="center"><span class="ic">⊙</span>Mitte</button>
-              <button type="button" data-foot="contour"><span class="ic">◌</span>Außenkontur</button>
-              <button type="button" data-foot="nearest"><span class="ic">⇢</span>Nächster Punkt</button>
-              <button type="button" data-foot="mesh"><span class="ic">✋</span>Manuell</button>
+              <button type="button" data-foot="center"><span class="ic">⊙</span>Center</button>
+              <button type="button" data-foot="contour"><span class="ic">◌</span>Outer edge</button>
+              <button type="button" data-foot="nearest"><span class="ic">⇢</span>Nearest</button>
+              <button type="button" data-foot="mesh"><span class="ic">✋</span>Manual</button>
             </div>
             <label class="sr-only">
-              Fußpunkt
+              Leader foot
               <select id="foot-mode">
-                <option value="center">Mitte</option>
-                <option value="contour">Außenkontur</option>
-                <option value="nearest">Nächster Punkt</option>
-                <option value="mesh">Manuell</option>
+                <option value="center">Center</option>
+                <option value="contour">Outer edge</option>
+                <option value="nearest">Nearest</option>
+                <option value="mesh">Manual</option>
               </select>
             </label>
           </div>
           <div class="blk dis" id="blk-label">
             <h4><span class="n">4</span>Label</h4>
             <div class="seg" id="size-seg">
-              <button type="button" data-size="S"><span class="ic ic-s">Aa</span>Klein</button>
-              <button type="button" data-size="M"><span class="ic ic-m">Aa</span>Mittel</button>
-              <button type="button" data-size="L"><span class="ic ic-l">Aa</span>Groß</button>
+              <button type="button" data-size="S"><span class="ic ic-s">Aa</span>Small</button>
+              <button type="button" data-size="M"><span class="ic ic-m">Aa</span>Medium</button>
+              <button type="button" data-size="L"><span class="ic ic-l">Aa</span>Large</button>
             </div>
-            <p class="note">Label im 3D ziehen zum Verschieben</p>
+            <p class="note">Drag the label in 3D to move it</p>
           </div>
           <div class="confirm">
-            <button type="button" id="assign-confirm" class="big go" disabled>✓ Bestätigen<br /><span class="sub">weiter zu Merkmal 2</span></button>
-            <p id="confirm-hint" class="hint-line">oder Enter drücken</p>
-            <button type="button" id="assign-next" class="ghost">Überspringen</button>
-            <button type="button" id="finish" hidden>Fertig</button>
+            <button type="button" id="assign-confirm" class="big go" disabled>Confirm &amp; next<br /><span class="sub">feature 2</span></button>
+            <p id="confirm-hint" class="hint-line">or press Enter</p>
+            <button type="button" id="assign-next" class="ghost">Skip</button>
+            <button type="button" id="finish" hidden>Finish</button>
           </div>
         </div>
         <details id="appearance">
-          <summary>Darstellung</summary>
-          <label class="checkline"><input id="snap" type="checkbox" checked /> Knoten fangen</label>
-          <label class="sr-only">Ausgewählt <select id="char-select"></select></label>
+          <summary>Appearance</summary>
+          <label class="sr-only">Selected <select id="char-select"></select></label>
           <div id="char-list" class="char-list"></div>
-          <div id="color-palette" class="swatches" role="listbox" aria-label="Farbe des Merkmals"></div>
+          <div id="color-palette" class="swatches" role="listbox" aria-label="Feature color"></div>
           <div id="geo-panel" hidden>
             <div class="geo-grid">
-              <label>Farbe <input id="geo-color" type="color" value="#d0121a" /></label>
-              <label>Linie <input id="geo-width" type="range" min="1" max="8" step="0.5" value="2.5" /></label>
-              <label>Deckkraft <input id="geo-opacity" type="range" min="0.15" max="1" step="0.05" value="0.9" /></label>
+              <label>Color <input id="geo-color" type="color" value="#d0121a" /></label>
+              <label>Line <input id="geo-width" type="range" min="1" max="8" step="0.5" value="2.5" /></label>
+              <label>Opacity <input id="geo-opacity" type="range" min="0.15" max="1" step="0.05" value="0.9" /></label>
               <label>
-                Anbindung
+                Attachment
                 <select id="geo-attach">
-                  <option value="center">Mitte</option>
-                  <option value="contour">Außenkontur</option>
-                  <option value="nearest">Nächster Punkt</option>
-                  <option value="mesh">Manuell</option>
+                  <option value="center">Center</option>
+                  <option value="contour">Outer edge</option>
+                  <option value="nearest">Nearest</option>
+                  <option value="mesh">Manual</option>
                 </select>
               </label>
             </div>
-            <button type="button" id="geo-delete">Geometrie löschen</button>
+            <button type="button" id="geo-delete">Delete geometry</button>
           </div>
           <div id="view-dialog" class="view-dialog" hidden>
             <label>Name <input id="view-name" type="text" maxlength="64" placeholder="rev-b" /></label>
-            <button type="button" id="view-save-ok">Speichern</button>
+            <button type="button" id="view-save-ok">Save</button>
             <ul id="view-list" class="pick-list"></ul>
           </div>
-          <h2>Beschriftung</h2>
+          <h2>Label</h2>
           <form id="template-form">
             <label>
-              Größe
+              Size
               <select data-key="size">
                 <option value="S">S</option>
                 <option value="M" selected>M</option>
@@ -269,15 +286,15 @@
               </select>
             </label>
             <label>
-              Diagramm
+              Chart
               <select data-key="chart">
-                <option value="line">Linie</option>
-                <option value="bar">Balken</option>
-                <option value="values">Nur Werte</option>
+                <option value="line">Line</option>
+                <option value="bar">Bars</option>
+                <option value="values">Values only</option>
               </select>
             </label>
             <label>
-              Nachkommastellen
+              Decimal places
               <select data-key="decimals">
                 <option value="0">0</option>
                 <option value="1">1</option>
@@ -288,64 +305,66 @@
             </label>
             <div class="checks">
               <label><input type="checkbox" data-key="showName" checked /> Name</label>
-              <label><input type="checkbox" data-key="showUnit" checked /> Einheit</label>
-              <label><input type="checkbox" data-key="showLastValue" checked /> Istwert</label>
+              <label><input type="checkbox" data-key="showUnit" checked /> Unit</label>
+              <label><input type="checkbox" data-key="showLastValue" checked /> Value</label>
               <label><input type="checkbox" data-key="showLimits" checked /> USL/LSL</label>
-              <label><input type="checkbox" data-key="showNominal" checked /> Nennwert</label>
-              <label><input type="checkbox" data-key="showMean" checked /> Mittelwert</label>
+              <label><input type="checkbox" data-key="showNominal" checked /> Nominal</label>
+              <label><input type="checkbox" data-key="showMean" checked /> Mean</label>
               <label><input type="checkbox" data-key="showSigma" checked /> ±3σ</label>
               <label><input type="checkbox" data-key="showCpk" checked /> Cp/Cpk</label>
-              <label><input type="checkbox" data-key="highlightOot" checked /> außer Tol.</label>
+              <label><input type="checkbox" data-key="highlightOot" checked /> Out of tol.</label>
             </div>
           </form>
           <label>
-            Seite aktualisiert alle
+            Page refreshes every
             <input id="refresh-seconds" type="number" min="5" max="3600" step="5" value="60" />
-            Sekunden. Der lokale Helfer holt DataLoop in seinem eigenen Intervall.
+            seconds. The local helper fetches DataLoop on its own interval.
           </label>
         </details>
       </aside>
       <section id="timeline" class="tl-panel" hidden>
         <div class="tl-head">
-          <h2>Messungen im Zeitverlauf</h2>
+          <h2>Measurements over time</h2>
           <div class="seg" id="basis-seg">
-            <button type="button" id="basis-all" data-basis="all">Ganzes Projekt <small id="timeline-total">0</small></button>
-            <button type="button" id="basis-sel" data-basis="sel">Auswahl <small id="timeline-selected">0</small></button>
+            <button type="button" id="basis-all" data-basis="all">Whole project <small id="timeline-total">0</small></button>
+            <button type="button" id="basis-sel" data-basis="sel">Selection <small id="timeline-selected">0</small></button>
           </div>
-          <div class="presets filter-quick" role="group" aria-label="Schnellauswahl">
-            <span class="lbl">Auswahl:</span>
-            <button type="button" data-count="10">Letzte 10</button>
-            <button type="button" data-count="20">Letzte 20</button>
-            <button type="button" data-count="25">Letzte 25</button>
-            <button type="button" data-count="50">Letzte 50</button>
-            <button type="button" data-count="all">Alle</button>
-            <button type="button" id="range-pop">Zeitraum …</button>
+          <div class="presets filter-quick" role="group" aria-label="Quick selection">
+            <span class="lbl">Selection:</span>
+            <button type="button" data-count="10">Last 10</button>
+            <button type="button" data-count="20">Last 20</button>
+            <button type="button" data-count="25">Last 25</button>
+            <button type="button" data-count="50">Last 50</button>
+            <button type="button" data-count="all">All</button>
+            <button type="button" id="range-pop">Date range …</button>
           </div>
-          <span id="range-note" class="chip">Letzte 25 Teile</span>
-          <button type="button" id="timeline-hide">Ausblenden ▴</button>
-          <label class="filter sr-only">Letzte <input id="filter-count" type="number" min="1" max="5000" value="25" aria-label="Anzahl der letzten Teile" /> Teile</label>
-          <label class="filter sr-only">Von <input id="filter-from" type="date" aria-label="Von Datum" /></label>
-          <label class="filter sr-only">Bis <input id="filter-to" type="date" aria-label="Bis Datum" /></label>
+          <span id="range-note" class="chip">Last 25 parts</span>
+          <button type="button" id="timeline-hide">Hide ▴</button>
+          <label class="filter sr-only">Last <input id="filter-count" type="number" min="1" max="5000" value="25" aria-label="Number of latest parts" /> parts</label>
+          <label class="filter sr-only">From <input id="filter-from" type="date" aria-label="From date" /></label>
+          <label class="filter sr-only">To <input id="filter-to" type="date" aria-label="To date" /></label>
         </div>
         <div id="date-pop" class="datepop" hidden>
-          <label>Von <input id="pop-from" type="date" /></label>
-          <label>Bis <input id="pop-to" type="date" /></label>
-          <button type="button" id="pop-apply" class="primary">Übernehmen</button>
+          <label>From <input id="pop-from" type="date" /></label>
+          <label>To <input id="pop-to" type="date" /></label>
+          <button type="button" id="pop-apply" class="primary">Apply</button>
         </div>
         <div id="bubble-timeline"></div>
       </section>
       <div id="timeline-collapsed" class="showtl" hidden>
-        <span id="collapsed-chip" class="chip">Letzte 25 Teile</span>
-        <button type="button" id="timeline-show" class="primary">▴ Zeitraum-Übersicht einblenden</button>
+        <span id="collapsed-chip" class="chip">Last 25 parts</span>
+        <button type="button" id="timeline-show" class="primary">▴ Show timeline</button>
       </div>
     </div>
     <dialog id="iframe-dialog">
-      <h2>iframe-Code</h2>
-      <p id="iframe-hint">In DataLoop oder HDMS in das Embed-Feld des Widgets „Microsoft embedded object“ einfügen.</p>
+      <h2>Embed code</h2>
+      <p id="iframe-hint">Paste this into the embed field of a DataLoop or HDMS “Microsoft embedded object” widget.</p>
+      <p id="iframe-unsaved" hidden>This view is not saved yet. Save it first so the link can open it.</p>
       <textarea id="iframe-snippet" readonly rows="4"></textarea>
       <div class="iframe-actions">
-        <button type="button" id="iframe-copy">Kopieren</button>
-        <button type="button" id="iframe-close">Schliessen</button>
+        <button type="button" id="iframe-save" hidden>Save view</button>
+        <button type="button" id="iframe-copy">Copy</button>
+        <button type="button" id="iframe-close">Close</button>
       </div>
     </dialog>
     <script type="module" src="js/app.js"></script>

@@ -1,4 +1,4 @@
-const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function parseDay(value) {
   const day = String(value || "").slice(0, 10);
@@ -61,7 +61,7 @@ export function aggregateBuckets(daily) {
     } else {
       bar.end = shiftDay(bar.start, 6);
       const date = new Date(`${bar.start}T00:00:00Z`);
-      bar.label = `${date.getUTCDate()}.${date.getUTCMonth() + 1}`;
+      bar.label = date.toISOString().slice(5, 10);
       bar.year = date.getUTCFullYear();
     }
   }
@@ -81,11 +81,11 @@ export function presetIndex(bars, count) {
 }
 
 function monthStamp(day) {
-  return `${day.slice(5, 7)}.${day.slice(0, 4)}`;
+  return day.slice(0, 7);
 }
 
 function dayStamp(day) {
-  return `${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}`;
+  return day.slice(0, 10);
 }
 
 export function chipLabel({ grain, bars, from, to, count }) {
@@ -95,12 +95,12 @@ export function chipLabel({ grain, bars, from, to, count }) {
     if (grain === "month") {
       const left = monthStamp(from);
       const right = monthStamp(to);
-      return `${left === right ? left : `${left} – ${right}`} · ${sum} Teile`;
+      return `${left === right ? left : `${left} – ${right}`} · ${sum} parts`;
     }
-    return `${dayStamp(from)} – ${dayStamp(to)} · ${sum} Teile`;
+    return `${dayStamp(from)} – ${dayStamp(to)} · ${sum} parts`;
   }
-  if (count === "all") return "Alle Teile";
-  return `Letzte ${count || 25} Teile`;
+  if (count === "all") return "All parts";
+  return `Last ${count || 25} parts`;
 }
 
 export function spanLabel(bars) {

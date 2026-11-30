@@ -56,7 +56,7 @@ const tip = await page.evaluate(() => {
   const node = document.getElementById("chart-tip");
   return { hidden: node.hidden, text: node.textContent };
 });
-if (tip.hidden || !tip.text.includes("Istwert") || !tip.text.includes("Auftrag")) throw new Error(`Tooltip fehlt: ${tip.text}`);
+if (tip.hidden || !tip.text.includes("Value") || !tip.text.includes("Order")) throw new Error(`Tooltip fehlt: ${tip.text}`);
 
 await page.$eval('[data-count="all"]', (el) => el.click());
 const full = await page.$eval('.flag[data-id="zyl-a-dm"]', (node) => Number(node.getAttribute("data-n")));

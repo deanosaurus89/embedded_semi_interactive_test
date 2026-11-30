@@ -1,0 +1,11 @@
+{
+  "note": "One measurement day, matching the v1.1 screenshot: 635 parts on 2026-11-12, with the last-99 selection still on that day.",
+  "total": 635,
+  "series": [
+    {
+      "name": "Measured parts",
+      "color": "#2f6fdf",
+      "days": [{ "date": "2026-11-12T08:15:00Z", "count": 635 }]
+    }
+  ]
+}

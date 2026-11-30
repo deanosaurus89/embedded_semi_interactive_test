@@ -171,6 +171,8 @@ html, body { background: var(--bg); color: var(--ink); }
 .seg button { border: 0; background: #fff; color: var(--mute); border-radius: 0; min-height: 32px; }
 .seg button.on { background: var(--acc); color: #fff; }
 #timeline[hidden] { display: none; }
+#bubble-timeline { min-height: 250px; }
+#stats { left: auto; right: 16px; top: 56px; }
 
 #workspace {
   position: relative;

@@ -38,11 +38,11 @@ The page fills whatever size the iframe gets. It does not try to leave the frame
 - **Teile** keeps the last 10, 25, 50, or all loaded measurements (oldest first in the file).
 - **Vorbereiten** turns the part, drags Fußpunkte along the surface, builds a circle (3 points, or center plus edge) or a rectangle patch, assigns a characteristic, and places flags. **Abschließen** stores that camera and layout in `localStorage` on this machine only. The badge then says **Lokaler Entwurf**. Everyone else, and **Zurücksetzen**, uses **Veröffentlichte Ansicht** from [`data/layout.json`](data/layout.json).
 - **Export** downloads `merkmale-einrichtung.json`. Replace `data/layout.json` with it and redeploy so the published page shows that view.
-- `js/data-source.js` reloads the measurements JSON on an interval (default 60 s, `?refresh=` overrides) and updates flag contents without moving the layout. On `localhost` it prefers `/data/live-measurements.json` and shows **Live**. Otherwise it shows **Beispieldaten**.
+- `js/data-source.js` reloads the measurements JSON on an interval (default 60 s, `?refresh=` overrides) and updates flag contents without moving the layout. On `localhost` it prefers `/data/live-measurements.json` and shows **Live**. Otherwise it shows **Sample data**.
 
 ## Local DataLoop helper
 
-[`local-server/README.md`](local-server/README.md) (German) describes the one file Martin double-clicks: `local-server/DL-Merkmal-Viewer.cmd`. It installs itself under `%LOCALAPPDATA%\DL-Merkmal-Viewer\`, serves this page on `http://localhost:8765/`, and exposes a localhost-only GET API for project search, templates or unlinked pieces, reference models, and controls. Server URL and token are entered in the browser and stored only on that PC. No server URL or token is stored in the repo. The public page keeps the Milkyway example and shows a note to start the helper. Version 1.1.0 keeps that live view. The header shows the version. Messung im Zeitverlauf is the bubble timeline, and Mehr has the iframe snippet for DataLoop. The DataLoop embed on that PC is:
+[`local-server/README.md`](local-server/README.md) (German) describes the one file Martin double-clicks: `local-server/DL-Merkmal-Viewer.cmd`. It installs itself under `%LOCALAPPDATA%\DL-Merkmal-Viewer\`, serves this page on `http://localhost:8765/`, and exposes a localhost-only GET API for project search, templates or unlinked pieces, reference models, and controls. Server URL and token are entered in the browser and stored only on that PC. No server URL or token is stored in the repo. The public page keeps the Milkyway example and shows a note to start the helper. Version 1.2.0 keeps that live view. The header shows the version. Measurements over time is the bubble timeline, and More has the embed snippet for DataLoop. Embed code is also in the top bar in View mode. The DataLoop embed on that PC is:
 
 ```html
 <iframe src="http://localhost:8765/" title="Milkyway Merkmale"></iframe>
@@ -70,7 +70,7 @@ Replace [`data/example-measurements.json`](data/example-measurements.json) with 
   "characteristics": [
     {
       "id": "zyl-a-dm",
-      "name": "Bezug Zylinder A – Durchmesser",
+      "name": "Datum cylinder A diameter",
       "unit": "mm",
       "nominal": 48.0,
       "usl": 48.04,
