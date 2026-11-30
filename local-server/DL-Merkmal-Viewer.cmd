@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.3.0'
+$Script:Version = '1.3.1'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -78,7 +78,17 @@ function ConvertTo-PlainJson($Value) {
     foreach ($key in @($Value.Keys)) { $parts += ((ConvertTo-PlainJson ([string]$key)) + ':' + (ConvertTo-PlainJson $Value[$key])) }
     return '{' + ($parts -join ',') + '}'
   }
-  if ($Value -is [System.Collections.IEnumerable]) {
+  $props = @($Value.PSObject.Properties)
+  $isList = $Value -is [System.Collections.IList] -or $Value -is [System.Array]
+  if (-not $isList -and $props.Count -gt 0 -and -not ($Value -is [System.Collections.IEnumerable] -and $Value -is [string])) {
+    $named = @($props | Where-Object { $_.MemberType -eq 'NoteProperty' -or $_.MemberType -eq 'Property' })
+    if ($named.Count -gt 0 -and -not ($Value -is [System.Collections.IList])) {
+      $parts = @()
+      foreach ($p in $named) { $parts += ((ConvertTo-PlainJson ([string]$p.Name)) + ':' + (ConvertTo-PlainJson $p.Value)) }
+      return '{' + ($parts -join ',') + '}'
+    }
+  }
+  if ($Value -is [System.Collections.IList] -or $Value -is [System.Array]) {
     $parts = @()
     foreach ($item in $Value) { $parts += (ConvertTo-PlainJson $item) }
     return '[' + ($parts -join ',') + ']'
@@ -184,7 +194,10 @@ function Get-ProjectPage([string]$Q, [string]$Workspace, [int]$Top, [int]$Skip) 
   $json = Invoke-DlGet (Build-Url '/InspectorProjects' $p)
   if ($Script:MockJson -and ([int]$Script:MockCalls - $before) -ne 1) { throw 'Projektliste darf nur eine Seite laden' }
   $items = New-List
-  foreach ($x in @(Get-Rows $json)) {
+  $rows = Get-Rows $json
+  for ($ri = 0; $ri -lt $rows.Count; $ri++) {
+    $x = $rows[$ri]
+    if ($null -eq $x) { continue }
     $ws = ''
     if ($x.workspace) { $ws = As-Str $x.workspace.name }
     [void]$items.Add(@{ id = (As-Str $x.id); name = (As-Str $x.name); workspaceName = $ws })
@@ -852,9 +865,31 @@ function Handle-Api($ctx, [string]$Method, [string]$Path) {
   }
   Send-Json $ctx 404 @{ error = 'nicht gefunden' }
 }
+function Add-Cors($ctx) {
+  $origin = ''
+  try { $origin = [string]$ctx.Request.Headers['Origin'] } catch { $origin = '' }
+  if (-not $origin) { return }
+  $allow = $false
+  if ($origin -match '^https://[A-Za-z0-9.-]+\.github\.io$') { $allow = $true }
+  if ($origin -match '^http://localhost(:[0-9]+)?$') { $allow = $true }
+  if ($origin -match '^http://127\.0\.0\.1(:[0-9]+)?$') { $allow = $true }
+  if (-not $allow) { return }
+  $ctx.Response.Headers['Access-Control-Allow-Origin'] = $origin
+  $ctx.Response.Headers['Vary'] = 'Origin'
+  $ctx.Response.Headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+  $ctx.Response.Headers['Access-Control-Allow-Headers'] = 'Content-Type, Accept'
+  $ctx.Response.Headers['Access-Control-Max-Age'] = '600'
+  $want = ''
+  try { $want = [string]$ctx.Request.Headers['Access-Control-Request-Private-Network'] } catch { $want = '' }
+  if ($want -eq 'true' -or $origin -match 'github\.io$') {
+    $ctx.Response.Headers['Access-Control-Allow-Private-Network'] = 'true'
+  }
+}
 function Handle-Request($ctx) {
+  Add-Cors $ctx
   $path = [string]$ctx.Request.Url.AbsolutePath
   $method = [string]$ctx.Request.HttpMethod
+  if ($method -eq 'OPTIONS') { $ctx.Response.StatusCode = 204; return }
   if ($path -eq '/' -or $path -eq '') { $path = '/index.html' }
   if ($path.StartsWith('/api/')) {
     if (-not $ctx.Request.IsLocal) { Send-Text $ctx 403 'nur localhost' 'text/plain; charset=utf-8'; return }
@@ -1129,6 +1164,7 @@ function Invoke-SelfTest {
   $Script:MockJson = { param($Url) return (Get-MockBody $Url) }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'SetUnhandledExceptionMode')) { throw 'Kein globaler Fehlerhandler' }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'log.txt')) { throw 'log.txt fehlt' }
+  if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'Access-Control-Allow-Private-Network')) { throw 'Private Network Access header fehlt' }
   if ($launch -and (([IO.File]::ReadAllText($launch)) -notmatch 'Script:StatusForm')) { throw 'Fenster wird als Null geschlossen' }
   $listener = New-Object System.Net.HttpListener
   $listener.Prefixes.Add('http://127.0.0.1:8778/')
@@ -1140,7 +1176,7 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.3.0"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.3.1"') { throw "Version falsch: $body" }
   $listed = $Script:StaticFiles -join ','
   if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }

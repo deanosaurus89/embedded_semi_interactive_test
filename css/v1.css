@@ -33,9 +33,9 @@ html, body { background: var(--bg); color: var(--ink); }
   min-height: 56px;
   padding: 0 12px;
   gap: 8px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
-.steps { flex: 0 1 auto; min-width: 0; }
+.steps { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .steps button { padding: 4px 7px; font-size: 12px; gap: 4px; }
 .steps button b { width: 18px; height: 18px; font-size: 11px; }
 .head-meta { flex: 1 1 auto; min-width: 0; overflow: hidden; flex-wrap: nowrap; white-space: nowrap; }
@@ -96,7 +96,7 @@ html, body { background: var(--bg); color: var(--ink); }
   overflow: hidden;
 }
 .part-name { font-size: 13px; color: var(--mute); white-space: nowrap; }
-.badge { background: #eef2f7; color: var(--ink); }
+.badge { background: #eef2f7; color: var(--ink); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .badge.is-live { background: #dcfce7; }
 .badge.is-draft { background: #fef3c7; }
 .badge.is-published { background: #e8eef6; }

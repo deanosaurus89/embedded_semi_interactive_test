@@ -20,19 +20,19 @@ page.on("response", (response) => {
 await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#project-search");
 const version = await page.locator("#app-version").innerText();
-if (!version.includes("Page 1.3.0") || !version.includes("Helper 1.3.0")) throw new Error(version);
+if (!version.includes("Page 1.3.1") || !version.includes("Helper 1.3.1")) throw new Error(version);
 
-await page.fill("#project-q", "sim");
+await page.fill("#project-q", "cover");
 await page.click("#project-search");
-await page.waitForFunction(() => document.querySelectorAll("#project-results button").length >= 3);
+await page.waitForFunction(() => document.querySelectorAll("#project-results button").length >= 13);
 const firstPage = await page.locator("#project-results button").count();
-await page.click("#project-more");
-await page.waitForFunction(() => document.querySelectorAll("#project-results button").length >= 5);
+const moreHidden = await page.locator("#project-more").isHidden();
+if (!moreHidden) throw new Error("More should stay hidden when every match fits");
 const all = await page.locator("#project-results").innerText();
-if (!/Sim gauge A/.test(all) || !/Sim plate/.test(all)) throw new Error(all);
+if (!/Demo Cover Project 0/.test(all) || !/Demo Cover Project 12/.test(all)) throw new Error(all);
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-search.png" });
 
-await page.click("#project-results button");
+await page.locator("#project-results button", { hasText: "Demo Cover Project 0" }).click();
 await page.waitForSelector("#piece-results button");
 const hashes = [];
 for (const name of ["Part A", "Part B", "Part C"]) {
@@ -159,6 +159,26 @@ for (const [selector, clicks, key, brush] of order) {
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-markers.png" });
 await page.click("#assign-confirm");
 await page.waitForSelector("#embed-open", { state: "visible" });
+const point = await hitPoint();
+if (point) {
+  await page.evaluate((spot) => {
+    const view = document.getElementById("view");
+    const common = { bubbles: true, cancelable: true, clientX: spot.x, clientY: spot.y, button: 0, pointerId: 1, pointerType: "mouse" };
+    view.dispatchEvent(new PointerEvent("pointerdown", { ...common, buttons: 1 }));
+    view.dispatchEvent(new PointerEvent("pointerup", { ...common, buttons: 0 }));
+  }, point);
+}
+const viewClean = await page.evaluate(() => ({
+  brush: document.getElementById("brush-ring")?.hidden !== false,
+  snap: document.getElementById("snap-hover")?.hidden !== false,
+  toast: document.getElementById("toast")?.hidden !== false,
+  cursor: getComputedStyle(document.getElementById("view")).cursor,
+  editing: document.body.classList.contains("is-editing"),
+}));
+if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing || viewClean.cursor === "crosshair") {
+  throw new Error(JSON.stringify(viewClean));
+}
+await page.screenshot({ path: "/opt/cursor/artifacts/v131-view.png" });
 const flags = await page.locator("#flags").innerText();
 if (!flags.includes("Bore 1") || !flags.includes("Cp") || flags.includes("No values") || /[0-9a-f]{8}-[0-9a-f]{4}/i.test(flags)) {
   throw new Error(flags);

@@ -219,7 +219,8 @@ async function searchProjects() {
   picked.more = page.more || "";
   picked.pageSize = Number(page.top) || 20;
   if (picked.skip === 0 && !params.get("more")) els.projects.replaceChildren();
-  for (const project of page.items || []) {
+  const rawItems = Array.isArray(page.items) ? page.items : (page.items ? [page.items] : []);
+  for (const project of rawItems) {
     const button = document.createElement("button");
     button.type = "button";
     button.innerHTML = `<span>${escapeHtml(project.name)}</span><span class="meta">${escapeHtml(project.workspaceName || "")}</span>`;
@@ -234,7 +235,7 @@ async function searchProjects() {
     els.projects.append(item);
   }
   const shown = els.projects.querySelectorAll("button").length;
-  els.more.hidden = !picked.more && shown >= picked.total;
+  els.more.hidden = !picked.more || shown >= picked.total || rawItems.length >= picked.total;
 }
 
 async function chooseProject(project) {

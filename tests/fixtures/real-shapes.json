@@ -1,0 +1,170 @@
+{
+ "note": "Real response SHAPES from DataLoop v2 (values/names anonymised). Real project search for a 4-letter term returned 13 items, @odata.count 13, NO @odata.nextLink, with $top=20.",
+ "projects_response": {
+  "@odata.context": "https://example.invalid/dataloopcore/api/metrology/v2/$metadata#InspectorProjects(id,name,workspace(id,name))",
+  "@odata.count": 13,
+  "value": [
+   {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "name": "Demo Cover Project 0",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000000",
+     "name": "Workspace 0"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "name": "Demo Cover Project 1",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000001",
+     "name": "Workspace 1"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000002",
+    "name": "Demo Cover Project 2",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000002",
+     "name": "Workspace 2"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000003",
+    "name": "Demo Cover Project 3",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000003",
+     "name": "Workspace 3"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000004",
+    "name": "Demo Cover Project 4",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000004",
+     "name": "Workspace 4"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000005",
+    "name": "Demo Cover Project 5",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000005",
+     "name": "Workspace 0"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000006",
+    "name": "Demo Cover Project 6",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000006",
+     "name": "Workspace 1"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000007",
+    "name": "Demo Cover Project 7",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000007",
+     "name": "Workspace 2"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000008",
+    "name": "Demo Cover Project 8",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000008",
+     "name": "Workspace 3"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000009",
+    "name": "Demo Cover Project 9",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000009",
+     "name": "Workspace 4"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000010",
+    "name": "Demo Cover Project 10",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000010",
+     "name": "Workspace 0"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000011",
+    "name": "Demo Cover Project 11",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000011",
+     "name": "Workspace 1"
+    }
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000012",
+    "name": "Demo Cover Project 12",
+    "workspace": {
+     "id": "00000000-0000-0000-0001-000000000012",
+     "name": "Workspace 2"
+    }
+   }
+  ]
+ },
+ "control_example": {
+  "id": "11111111-1111-1111-1111-111111111111",
+  "charName": "Linear Dimension (2)",
+  "charNumber": "",
+  "composite": "No",
+  "name": "Mating Length 1",
+  "type": "Mating Length",
+  "displayName": "Mating length",
+  "notes": "",
+  "drf": null,
+  "matCondMod": null,
+  "measured": 180.663232,
+  "measuredIsManuallyEntered": true,
+  "nominal": 180.0,
+  "nominalIsManuallyEntered": false,
+  "objectName": "Slot 1",
+  "measurementObjectId": "22222222-2222-2222-2222-222222222222",
+  "measurementDateTime": "2026-11-05T10:50:21.4974842Z",
+  "percentageTolerance": 195,
+  "outTolerance": 0.213231999999994,
+  "dataAlignments": [
+   "Original"
+  ],
+  "coordinateSystem": "Welt",
+  "test": "Fail",
+  "webInterfaceUrl": "https://example.invalid/...",
+  "customProperties": null,
+  "deviation": {
+   "flag": "",
+   "value": 0.663231999999994
+  },
+  "tolerance": {
+   "low": 0.0,
+   "lowWarn": 0.0,
+   "up": 0.45,
+   "upWarn": 0.45,
+   "bonus": null,
+   "display": "Not yet implemented"
+  },
+  "units": {
+   "precision": 2,
+   "airPressure": "Kilopascals",
+   "length": "Millimeters",
+   "temperature": "Celsius"
+  }
+ },
+ "pieces_response_example": {
+  "@odata.count": 400,
+  "value": [
+   {
+    "@odata.etag": "W/\"...\"",
+    "id": "33333333-3333-3333-3333-333333333333",
+    "name": "piece_000100",
+    "creationDateUser": "2026-10-30T21:33:25Z"
+   }
+  ]
+ }
+}

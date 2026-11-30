@@ -27,7 +27,30 @@ import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
-const PAGE_VERSION = "1.3.0";
+const PAGE_VERSION = "1.3.1";
+const HELPER_ORIGIN = "http://localhost:8765";
+
+function helperOrigin() {
+  const host = location.hostname;
+  if (host === "localhost" || host === "127.0.0.1") return location.origin;
+  return HELPER_ORIGIN;
+}
+
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  try {
+    const raw = typeof input === "string" ? input : input.url;
+    const url = new URL(raw, location.href);
+    const same = url.origin === location.origin;
+    if (same && url.pathname.includes("/api/") && helperOrigin() !== location.origin) {
+      const next = new URL(HELPER_ORIGIN + url.pathname.slice(url.pathname.indexOf("/api/")) + url.search);
+      return nativeFetch(next.href, init);
+    }
+  } catch {
+    /* keep the original request */
+  }
+  return nativeFetch(input, init);
+};
 
 // Anchors and geometries are stored in the original OBJ coordinate system.
 // The mesh is not moved, so a raycast hit can be saved as-is.
@@ -209,7 +232,8 @@ const state = {
   extraArmed: false,
   preview: null,
   draftPoints: [],
-  filterCount: 25,
+  filterCount: 20,
+  geometryLocked: false,
   filterFrom: "",
   filterTo: "",
   viewLocked: true,
@@ -339,7 +363,7 @@ async function main() {
     exampleUrl: exampleUrl.href,
     liveUrl: () => {
       const url = new URL(liveUrl.href);
-      url.searchParams.set("top", state.filterCount === "all" ? "5000" : String(state.filterCount || 25));
+      url.searchParams.set("top", state.filterCount === "all" ? "5000" : String(state.filterCount || 20));
       if (state.filterFrom) url.searchParams.set("from", state.filterFrom);
       if (state.filterTo) url.searchParams.set("to", state.filterTo);
       return url.href;
@@ -360,6 +384,7 @@ async function main() {
   });
   await source.start();
 
+  watchStageSize();
   const observer = new ResizeObserver(() => {
     resizeRenderer();
     if (!cameraIsSaved && !state.userMovedCamera && state.model) frameModel(state.model, measureFlagBand());
@@ -423,6 +448,7 @@ async function startAuthor(params) {
   if (params.has("probe")) window.__probe = probeApi();
   syncChrome();
   resizeRenderer();
+  watchStageSize();
   reveal();
   startLoop();
   if (els.changeSelection) {
@@ -813,6 +839,12 @@ function bindUi() {
     if (label) label.textContent = `${state.brushRadius} mm`;
   });
   document.getElementById("brush-undo")?.addEventListener("click", undoBrushStroke);
+  document.getElementById("edit-points")?.addEventListener("click", () => {
+    state.geometryLocked = !state.geometryLocked;
+    state.editPoints = !state.geometryLocked;
+    const button = document.getElementById("edit-points");
+    if (button) button.textContent = state.geometryLocked ? "Edit points" : "Done";
+  });
   document.getElementById("brush-clear")?.addEventListener("click", () => { clearTriangles(); paintBrushCount(); });
   window.addEventListener("keydown", (event) => {
     if (!state.edit || state.selectMethod !== "brush") return;
@@ -1054,13 +1086,23 @@ function showLoadFailure(message) {
 }
 
 function resizeRenderer() {
-  const width = els.stage.clientWidth;
-  const height = els.stage.clientHeight;
-  if (!width || !height || !renderer) return;
+  const box = els.view || els.stage;
+  const width = box.clientWidth || els.stage.clientWidth;
+  const height = box.clientHeight || els.stage.clientHeight;
+  if (!width || !height || !renderer || !camera) return;
   camera.aspect = width / height;
+  if (!Number.isFinite(camera.fov) || camera.fov < 30 || camera.fov > 50) camera.fov = 40;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height, false);
+}
+
+function watchStageSize() {
+  if (state.resizeWatch) return;
+  state.resizeWatch = true;
+  const observer = new ResizeObserver(() => resizeRenderer());
+  observer.observe(els.stage);
+  if (els.view) observer.observe(els.view);
 }
 
 function measureFlagBand() {
@@ -1448,6 +1490,27 @@ function beginEdit() {
   markSelection();
 }
 
+function endPickModes() {
+  state.edit = false;
+  state.brushPainting = false;
+  state.triangleBrush = false;
+  state.reconnect = false;
+  state.editPoints = false;
+  pointerDown = null;
+  document.body.classList.remove("is-editing");
+  const brush = document.getElementById("brush-ring");
+  if (brush) brush.hidden = true;
+  const snap = document.getElementById("snap-hover");
+  if (snap) snap.hidden = true;
+  if (hoverMarker) hoverMarker.visible = false;
+  if (els.toast) {
+    els.toast.hidden = true;
+    els.toast.textContent = "";
+  }
+  clearTimeout(toastTimer);
+  if (controls) controls.enabled = !state.viewLocked;
+}
+
 function showViewMode() {
   if (!state.data) {
     toast("Choose a reference and features first.");
@@ -1461,17 +1524,15 @@ function showViewMode() {
     } catch {
       /* the view still switches; Fertig reports a save error */
     }
-    state.edit = false;
     state.draftPoints = [];
-    document.body.classList.remove("is-editing");
     if (els.editor) els.editor.hidden = true;
     const splitBar = document.getElementById("dock-split");
     if (splitBar) splitBar.hidden = true;
     state.viewLocked = true;
-    state.reconnect = false;
     syncViewLock();
     resetPicks();
   }
+  endPickModes();
   if (els.wizard) els.wizard.hidden = true;
   syncChrome();
   updateHint();
@@ -1491,14 +1552,12 @@ function finishEdit() {
   }
   state.saved = clone(state.setup);
   state.usingDraft = true;
-  state.edit = false;
   state.draftPoints = [];
-  document.body.classList.remove("is-editing");
   els.editor.hidden = true;
   state.viewLocked = true;
-  state.reconnect = false;
   syncViewLock();
   resetPicks();
+  endPickModes();
   syncChrome();
   updateHint();
   updateLeaders();
@@ -2161,6 +2220,7 @@ function commitBrushAnchor() {
   drawTriangles();
   updateLeaders();
   paintBrushCount();
+  if (state.triangles.length) lockGeometryInput();
   syncDock();
 }
 
@@ -2203,8 +2263,9 @@ function placeBrushRing(event) {
 }
 
 function onViewPointerDown(event) {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || !state.edit) return;
   if (brushActive()) {
+    if (state.geometryLocked && !state.editPoints) return;
     controls.enabled = false;
     state.brushPainting = true;
     state.brushErase = event.shiftKey || event.altKey;
@@ -2558,6 +2619,7 @@ function attachLiveGeometry() {
     point,
     preview: true,
   };
+  lockGeometryInput();
   if (!placement.flag) {
     autoPlace();
     applyAllPositions();
@@ -2739,14 +2801,19 @@ function drawTriangles() {
   }
   if (!state.triangles.length) return;
   const positions = [];
-  const edges = [];
+  const edgeMap = new Map();
   for (const triangle of state.triangles) {
     for (const point of [triangle.a, triangle.b, triangle.c]) positions.push(point.x, point.y, point.z);
-    edges.push(
-      triangle.a.x, triangle.a.y, triangle.a.z, triangle.b.x, triangle.b.y, triangle.b.z,
-      triangle.b.x, triangle.b.y, triangle.b.z, triangle.c.x, triangle.c.y, triangle.c.z,
-      triangle.c.x, triangle.c.y, triangle.c.z, triangle.a.x, triangle.a.y, triangle.a.z,
-    );
+    for (const [p, q] of [[triangle.a, triangle.b], [triangle.b, triangle.c], [triangle.c, triangle.a]]) {
+      const key = [p, q].map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)},${point.z.toFixed(3)}`).sort().join("|");
+      edgeMap.set(key, edgeMap.has(key) ? null : [p, q]);
+    }
+  }
+  const edges = [];
+  for (const edge of edgeMap.values()) {
+    if (!edge) continue;
+    const [p, q] = edge;
+    edges.push(p.x, p.y, p.z, q.x, q.y, q.z);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -2810,7 +2877,19 @@ function updateHover(event) {
   }
 }
 
+function lockGeometryInput() {
+  state.geometryLocked = true;
+  state.editPoints = false;
+  const button = document.getElementById("edit-points");
+  if (button) {
+    button.hidden = false;
+    button.textContent = "Edit points";
+  }
+}
+
 function onSurfaceClick(hit) {
+  if (!state.edit) return;
+  if (state.geometryLocked && !state.editPoints && !state.reconnect) return;
   if (state.reconnect && state.selectedId) {
     const placement = state.setup.placements[state.selectedId] || (state.setup.placements[state.selectedId] = {});
     const geometryId = hit.geometryId;
@@ -2842,6 +2921,7 @@ function onSurfaceClick(hit) {
     toast(UI.anchorSet);
     updateLeaders();
     updatePickStatus();
+    lockGeometryInput();
     return;
   }
   if (!state.selectedId) {
@@ -3696,7 +3776,7 @@ function liveSelectionUrl() {
     const ids = (state.data?.characteristics || []).map((item) => item.id).filter(Boolean);
     if (ids.length) url.searchParams.set("controls", ids.join(","));
   }
-  url.searchParams.set("top", state.filterCount === "all" ? "5000" : String(state.filterCount || 25));
+  url.searchParams.set("top", state.filterCount === "all" ? "5000" : String(state.filterCount || 20));
   if (state.filterFrom) url.searchParams.set("from", state.filterFrom);
   if (state.filterTo) url.searchParams.set("to", state.filterTo);
   return url.href;
@@ -3713,7 +3793,18 @@ function updateStand(data, stale) {
   els.standBadge.classList.toggle("is-stale", Boolean(stale));
 }
 
+function measuredCount(data) {
+  return (data?.characteristics || []).reduce((sum, item) => sum + (item.measurements?.length || 0), 0);
+}
+
 function acceptLive(data) {
+  if ((state.filterFrom || state.filterTo) && measuredCount(data) === 0 && !state.rangeFallback) {
+    state.rangeFallback = true;
+    toast("That date range had no parts. Showing the last 20.");
+    applyFilter({ count: 20, from: "", to: "" });
+    return;
+  }
+  state.rangeFallback = false;
   const previous = new Map((state.data?.characteristics || []).map((item) => [item.id, item]));
   for (const item of data.characteristics || []) {
     const prior = previous.get(item.id);
@@ -3766,7 +3857,7 @@ function startLivePoll() {
 
 function updateRangeNote() {
   if (!els.rangeNote) return;
-  const count = state.filterCount === "all" ? "all" : String(state.filterCount || 25);
+  const count = state.filterCount === "all" ? "all" : String(state.filterCount || 20);
   const dates = state.filterFrom || state.filterTo ? `, ${state.filterFrom || "…"} to ${state.filterTo || "…"}` : "";
   els.rangeNote.textContent = `Last ${count} parts${dates}`;
 }
@@ -3892,7 +3983,7 @@ function renderHistogram() {
     ? `Selection: ${state.filterFrom} – ${state.filterTo} · ${chosen} parts`
     : state.filterCount === "all"
       ? `Selection: all parts · ${chosen} parts`
-      : `Selection: last ${state.filterCount || 25} parts${bounds.from ? ` · ${bounds.from} – ${bounds.to}` : ""} · ${chosen} parts`;
+      : `Selection: last ${state.filterCount || 20} parts${bounds.from ? ` · ${bounds.from} – ${bounds.to}` : ""} · ${chosen} parts`;
   if (els.rangeNote) els.rangeNote.textContent = label;
   if (els.collapsedChip) els.collapsedChip.textContent = label;
   if (els.timelineTotal) els.timelineTotal.textContent = `(${total})`;
@@ -4239,10 +4330,12 @@ function syncChrome() {
       : template?.name ? `Template: ${template.name}` : "";
     els.templateBadge.hidden = !label;
     els.templateBadge.textContent = label;
+    els.templateBadge.title = label;
   }
   if (els.viewBadge) {
     els.viewBadge.hidden = !state.session?.name;
     els.viewBadge.textContent = state.session?.name ? `View: ${state.session.name}` : "";
+    els.viewBadge.title = els.viewBadge.textContent;
   }
   syncModes();
   renderSteps();
@@ -4333,6 +4426,8 @@ function confirmMerkmal() {
     return;
   }
   state.selectedId = nextId;
+  state.geometryLocked = false;
+  state.editPoints = false;
   if (els.charSelect) els.charSelect.value = nextId;
   resetPicks();
   syncEditor();
@@ -4677,6 +4772,10 @@ function openIframeCode(name) {
 }
 
 async function saveCurrentView() {
+  endPickModes();
+  state.viewLocked = true;
+  syncViewLock();
+  if (els.editor) els.editor.hidden = true;
   if (state.session?.name && els.viewName) {
     els.viewName.value = state.session.name;
     await saveNamedView();

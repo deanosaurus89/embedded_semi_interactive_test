@@ -20,7 +20,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Feature Viewer <small id="app-version">Page 1.3.0</small></div>
+        <div class="brand">Feature Viewer <small id="app-version">Page 1.3.1</small></div>
         <nav id="steps" class="steps" aria-label="Steps"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
@@ -227,6 +227,7 @@
             <p id="fit-summary" class="note"></p>
             <div id="fit-preview">
               <div class="row-buttons">
+                <button type="button" id="edit-points" hidden>Edit points</button>
                 <button type="button" id="fit-undo">Undo</button>
                 <button type="button" id="fit-cancel">Clear</button>
                 <button type="button" id="fit-ok" hidden>Apply</button>
@@ -347,15 +348,14 @@
           <div class="presets filter-quick" role="group" aria-label="Quick selection">
             <span class="lbl">Selection:</span>
             <button type="button" data-count="10">Last 10</button>
-            <button type="button" data-count="20">Last 20</button>
-            <button type="button" data-count="25">Last 25</button>
+            <button type="button" data-count="20" class="is-on">Last 20</button>
             <button type="button" data-count="50">Last 50</button>
             <button type="button" data-count="all">All</button>
             <button type="button" id="range-pop">Date range …</button>
           </div>
-          <span id="range-note" class="chip">Last 25 parts</span>
+          <span id="range-note" class="chip">Last 20 parts</span>
           <button type="button" id="timeline-hide">Hide ▴</button>
-          <label class="filter sr-only">Last <input id="filter-count" type="number" min="1" max="5000" value="25" aria-label="Number of latest parts" /> parts</label>
+          <label class="filter sr-only">Last <input id="filter-count" type="number" min="1" max="5000" value="20" aria-label="Number of latest parts" /> parts</label>
           <label class="filter sr-only">From <input id="filter-from" type="date" aria-label="From date" /></label>
           <label class="filter sr-only">To <input id="filter-to" type="date" aria-label="To date" /></label>
         </div>
@@ -367,7 +367,7 @@
         <div id="bubble-timeline"></div>
       </section>
       <div id="timeline-collapsed" class="showtl" hidden>
-        <span id="collapsed-chip" class="chip">Last 25 parts</span>
+        <span id="collapsed-chip" class="chip">Last 20 parts</span>
         <button type="button" id="timeline-show" class="primary">▴ Show timeline</button>
       </div>
     </div>
