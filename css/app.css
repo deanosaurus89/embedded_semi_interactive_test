@@ -192,7 +192,7 @@ button, select, summary, label.pick { font: inherit; cursor: pointer; }
 .refresh-set input { width: 64px; min-height: 28px; padding: 2px 6px; border: 1px solid #dde2ea; border-radius: 8px; }
 .parts-dd { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .parts-dd select { min-height: 28px; border: 1px solid #dde2ea; border-radius: 8px; background: #fff; }
-.finish-float { position: fixed; right: 16px; bottom: 16px; z-index: 26; min-height: 40px; padding: 8px 16px; border: 0; border-radius: 999px; background: #1d2533; color: #fff; }
+.finish-float { position: fixed; right: 20px; bottom: 20px; z-index: 60; min-height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-weight: 700; box-shadow: 0 10px 28px rgba(37, 99, 235, .35); }
 .sel-pop { position: absolute; right: 16px; top: 96px; z-index: 30; }
 #project-results { max-height: min(420px, 52vh); overflow: auto; }
 #dock-split { height: 10px; cursor: ns-resize; background: #d5dbe4; border-top: 1px solid #c5ccd6; flex: none; }

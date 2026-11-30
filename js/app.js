@@ -27,7 +27,7 @@ import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
-const PAGE_VERSION = "1.6.0";
+const PAGE_VERSION = "1.6.1";
 const HELPER_ORIGIN = "http://localhost:8765";
 
 function helperOrigin() {
@@ -840,13 +840,22 @@ function bindUi() {
     const startY = event.clientY;
     const startH = editor.getBoundingClientRect().height;
     const move = (ev) => {
-      const next = Math.min(window.innerHeight * 0.7, Math.max(160, startH + (startY - ev.clientY)));
-      editor.style.height = `${next}px`;
-      localStorage.setItem("feature-viewer-panel", String(Math.round(next)));
+      const next = Math.min(window.innerHeight * 0.7, Math.max(0, startH + (startY - ev.clientY)));
+      if (next < 80) {
+        editor.dataset.collapsed = "1";
+        state.prepareCollapsed = true;
+      } else {
+        editor.dataset.collapsed = "";
+        state.prepareCollapsed = false;
+        editor.style.height = `${next}px`;
+        localStorage.setItem("feature-viewer-panel", String(Math.round(next)));
+      }
+      syncPanelChrome();
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      syncPanelChrome();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -2677,11 +2686,13 @@ function resetPicks() {
 
 function clearPreviewGeometry() {
   const placement = state.setup?.placements?.[state.selectedId];
-  const previewId = state.preview?.id || (placement?.anchor?.preview ? placement.anchor.geometryId : null);
-  if (previewId && state.setup) {
+  if (!placement?.anchor?.preview) return;
+  const previewId = placement.anchor.geometryId || state.preview?.id;
+  const confirmed = Object.values(state.setup?.placements || {}).some((item) => item !== placement && item.anchor && !item.anchor.preview && item.anchor.geometryId === previewId);
+  if (previewId && state.setup && !confirmed) {
     state.setup.geometries = state.setup.geometries.filter((item) => item.id !== previewId);
   }
-  if (placement?.anchor?.preview) placement.anchor = null;
+  placement.anchor = null;
 }
 
 function undoPick() {
@@ -3092,6 +3103,20 @@ function commitTriangles(mark) {
   updateLeaders();
 }
 
+function savedBrushSets() {
+  const sets = [];
+  for (const [key, placement] of Object.entries(state.setup?.placements || {})) {
+    const anchor = placement?.anchor;
+    if (!anchor || anchor.preview) continue;
+    if (anchor.kind !== "brush" && anchor.kind !== "triangles") continue;
+    if (!anchor.triangles?.length) continue;
+    if (key === state.selectedId && state.triangles.length) continue;
+    sets.push({ active: key === state.selectedId, triangles: anchor.triangles });
+  }
+  if (state.triangles.length) sets.push({ active: true, triangles: state.triangles });
+  return sets;
+}
+
 function drawTriangles() {
   if (!scene) return;
   if (triangleMesh) {
@@ -3099,10 +3124,18 @@ function drawTriangles() {
     triangleMesh.traverse((obj) => obj.geometry?.dispose());
     triangleMesh = null;
   }
-  if (!state.triangles.length) return;
+  const sets = savedBrushSets();
+  if (!sets.length) return;
+  triangleMesh = new THREE.Group();
+  for (const set of sets) addTriangleSet(triangleMesh, set.triangles, set.active);
+  triangleMesh.renderOrder = 12;
+  scene.add(triangleMesh);
+}
+
+function addTriangleSet(parent, triangles, active) {
   const positions = [];
   const edgeMap = new Map();
-  for (const triangle of state.triangles) {
+  for (const triangle of triangles) {
     for (const point of [triangle.a, triangle.b, triangle.c]) positions.push(point.x, point.y, point.z);
     for (const [p, q] of [[triangle.a, triangle.b], [triangle.b, triangle.c], [triangle.c, triangle.a]]) {
       const key = [p, q].map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)},${point.z.toFixed(3)}`).sort().join("|");
@@ -3118,9 +3151,9 @@ function drawTriangles() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    color: 0x22d3ee,
+    color: active ? 0x22d3ee : 0x64748b,
     transparent: true,
-    opacity: 0.45,
+    opacity: active ? 0.45 : 0.22,
     side: THREE.DoubleSide,
     depthTest: true,
     polygonOffset: true,
@@ -3129,11 +3162,8 @@ function drawTriangles() {
   }));
   const lines = new THREE.BufferGeometry();
   lines.setAttribute("position", new THREE.Float32BufferAttribute(edges, 3));
-  const outline = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false }));
-  triangleMesh = new THREE.Group();
-  triangleMesh.add(fill, outline);
-  triangleMesh.renderOrder = 12;
-  scene.add(triangleMesh);
+  const outline = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: active ? 0x1d4ed8 : 0x94a3b8, depthTest: false }));
+  parent.add(fill, outline);
 }
 
 function updateHover(event) {
@@ -3304,7 +3334,7 @@ function confirmPreview() {
   if (previous) state.setup.geometries = state.setup.geometries.filter((item) => item.id !== previous.id);
   const mode = placement.anchor?.geometryId === state.preview.id ? (placement.anchor.mode || "center") : "center";
   delete state.preview.preview;
-  state.setup.geometries.push(state.preview);
+  if (!state.setup.geometries.some((item) => item.id === state.preview.id)) state.setup.geometries.push(state.preview);
   placement.anchor = {
     kind: "geometry",
     geometryId: state.preview.id,
@@ -3313,6 +3343,7 @@ function confirmPreview() {
     point: mode === "contour" ? constrainToContour(state.preview, placement.anchor?.point) : centerPoint(state.preview),
   };
   state.selectedGeometryId = state.preview.id;
+  state.preview = null;
   resetPicks();
   syncEditor();
   toast(UI.geoMade);
@@ -3398,6 +3429,30 @@ function probeApi() {
     triangleCount() { return state.triangles.length; },
     lockedGeom() { return state.geometryLocked; },
     featureEdges() { return state.meshIndex?.featureEdges?.length || 0; },
+    savedBrushes() {
+      return Object.values(state.setup?.placements || {}).filter((item) => item.anchor && !item.anchor.preview && (item.anchor.kind === "brush" || item.anchor.kind === "triangles") && item.anchor.triangles?.length).length;
+    },
+    setPanelHeight(px) {
+      const editor = document.getElementById("editor");
+      if (!editor) return;
+      editor.hidden = false;
+      if (px < 80) {
+        editor.dataset.collapsed = "1";
+        state.prepareCollapsed = true;
+      } else {
+        editor.dataset.collapsed = "";
+        state.prepareCollapsed = false;
+        editor.style.height = `${px}px`;
+      }
+      syncPanelChrome();
+    },
+    featureStillThere(id) {
+      const anchor = state.setup?.placements?.[id]?.anchor;
+      if (!anchor || anchor.preview) return false;
+      if (anchor.kind === "brush" || anchor.kind === "triangles") return (anchor.triangles?.length || 0) > 0;
+      if (anchor.kind === "point") return Boolean(anchor.point);
+      return Boolean(anchor.geometryId) && state.setup.geometries.some((item) => item.id === anchor.geometryId);
+    },
     locked() {
       return state.viewLocked;
     },
@@ -3780,8 +3835,10 @@ function rebuildGeometries() {
   for (const group of geometryGroups.values()) geometryRoot.remove(group);
   geometryGroups.clear();
   const drawn = [...(state.setup?.geometries || [])];
-  if (state.preview) drawn.push(state.preview);
-  for (const geometry of drawn) {
+  if (state.preview && !drawn.some((item) => item.id === state.preview.id)) drawn.push(state.preview);
+  const activeGeometry = state.setup?.placements?.[state.selectedId]?.anchor?.geometryId || state.preview?.id;
+  for (const source of drawn) {
+    const geometry = source.id === activeGeometry ? source : { ...source, opacity: (source.opacity ?? 0.9) * 0.4 };
     const group = new THREE.Group();
     group.renderOrder = 2;
     group.userData.geometryId = geometry.id;
@@ -5175,17 +5232,22 @@ function syncPanelChrome() {
   const restore = document.getElementById("dock-restore");
   const split = document.getElementById("dock-split");
   if (!editor) return;
-  const collapsed = !editor.hidden && editor.dataset.collapsed === "1";
-  editor.style.display = collapsed ? "none" : "";
+  const short = !editor.hidden && editor.getBoundingClientRect().height > 0 && editor.getBoundingClientRect().height < 80;
+  const userCollapsed = editor.dataset.collapsed === "1" || short;
+  if (userCollapsed) editor.style.display = "none";
+  else if (!editor.hidden) editor.style.display = "";
   const finishFloat = document.getElementById("finish-float");
-  if (finishFloat) finishFloat.hidden = !(state.edit && collapsed);
+  if (finishFloat) {
+    finishFloat.hidden = !(state.edit && (editor.hidden || userCollapsed || getComputedStyle(editor).display === "none"));
+    finishFloat.textContent = "Finish prepare";
+  }
   if (restore) {
-    restore.hidden = !collapsed;
+    restore.hidden = !(state.edit && userCollapsed);
     restore.textContent = "Show prepare";
   }
-  if (split) split.hidden = editor.hidden || collapsed || !state.edit;
+  if (split) split.hidden = editor.hidden || userCollapsed || !state.edit;
   const hide = document.getElementById("dock-collapse");
-  if (hide) hide.textContent = collapsed ? "Panel hidden" : "Hide panel";
+  if (hide) hide.textContent = userCollapsed ? "Panel hidden" : "Hide panel";
 }
 
 function setRefreshSeconds(value) {

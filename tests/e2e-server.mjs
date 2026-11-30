@@ -4,7 +4,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 export const port = Number(process.env.E2E_PORT || 4199);
-let helperVersion = "1.6.0";
+let helperVersion = "1.6.1";
 
 const projects = Array.from({ length: 13 }, (_, index) => [
   `proj-${index}`,
