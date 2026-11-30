@@ -37,6 +37,14 @@ export function viewDocument(source) {
     geometries: Array.isArray(source.geometries) ? source.geometries : [],
     camera: source.camera || null,
     pollSeconds: Number(source.pollSeconds) > 0 ? Number(source.pollSeconds) : 60,
+    selection: {
+      kind: ["last", "week", "month", "range", "pick"].includes(source.selection?.kind) ? source.selection.kind : "last",
+      count: Math.min(200, Math.max(1, Number(source.selection?.count) || 20)),
+      from: source.selection?.from || "",
+      to: source.selection?.to || "",
+    },
+    timelineOpen: source.timelineOpen !== false,
+    prepareOpen: source.prepareOpen !== false,
   };
 }
 

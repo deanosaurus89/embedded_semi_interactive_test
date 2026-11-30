@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.4.1'
+$Script:Version = '1.5.0'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -459,7 +459,10 @@ function Build-PieceFilter([string]$ProjectId, [string]$TemplateId, [string]$Fro
   $filter = "inspectorProject/id eq $ProjectId"
   if ($TemplateId) { $filter = $filter + " and inspectorPieceTemplate/id eq $TemplateId" }
   if ($From -match '^\d{4}-\d{2}-\d{2}$') { $filter = $filter + " and creationDateUser ge ${From}T00:00:00Z" }
-  if ($To -match '^\d{4}-\d{2}-\d{2}$') { $filter = $filter + " and creationDateUser le ${To}T23:59:59Z" }
+  if ($To -match '^\d{4}-\d{2}-\d{2}$') {
+    $end = [datetime]::ParseExact($To, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture).AddDays(1).ToString('yyyy-MM-dd')
+    $filter = $filter + " and creationDateUser lt ${end}T00:00:00Z"
+  }
   return $filter
 }
 function Load-Settings {
@@ -625,13 +628,18 @@ function Unit-Of($c) {
 }
 function Live-CacheKey($q) {
   $viewName = ''
-  if ($q.Contains('view') -and [string]$q['view']) { return 'view-' + (Safe-ViewName ([string]$q['view'])) }
+  if ($q.Contains('view') -and [string]$q['view']) { $viewName = Safe-ViewName ([string]$q['view']) }
   $project = ''
   if ($q.Contains('project')) { $project = [string]$q['project'] }
   $tail = ''
   if ($q.Contains('template') -and [string]$q['template']) { $tail = [string]$q['template'] }
   elseif ($q.Contains('piece')) { $tail = 'piece-' + [string]$q['piece'] }
-  $raw = "session-$project-$tail"
+  $from = ''; $to = ''; $top = ''; $sel = ''
+  if ($q.Contains('from')) { $from = [string]$q['from'] }
+  if ($q.Contains('to')) { $to = [string]$q['to'] }
+  if ($q.Contains('top')) { $top = [string]$q['top'] }
+  if ($q.Contains('sel')) { $sel = [string]$q['sel'] }
+  $raw = "v-$viewName-p-$project-t-$tail-f-$from-to-$to-n-$top-s-$sel"
   return ($raw -replace '[^A-Za-z0-9_-]', '-')
 }
 function Live-CachePath([string]$Key) {
@@ -1239,7 +1247,7 @@ function Invoke-SelfTest {
   if ($filter -notmatch 'inspectorProject/id eq proj-1') { throw 'Projektfilter fehlt' }
   if ($filter -notmatch 'inspectorPieceTemplate/id eq tpl-1') { throw 'Templatefilter fehlt' }
   if ($filter -notmatch 'creationDateUser ge 2026-01-01T00:00:00Z') { throw 'Von-Datum fehlt' }
-  if ($filter -notmatch 'creationDateUser le 2026-01-31T23:59:59Z') { throw 'Bis-Datum fehlt' }
+  if ($filter -notmatch 'creationDateUser lt 2026-02-01T00:00:00Z') { throw 'Bis-Datum fehlt' }
   $bare = Build-PieceFilter 'proj-1' '' '' ''
   if ($bare -match 'inspectorPieceTemplate') { throw 'Ohne Vorlage kein Templatefilter' }
   $settingsDir = Join-Path ([IO.Path]::GetTempPath()) ('dl-merkmal-set-' + [guid]::NewGuid().ToString('N'))
@@ -1331,7 +1339,7 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.4.1"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.5.0"') { throw "Version falsch: $body" }
   $listed = $Script:StaticFiles -join ','
   if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }

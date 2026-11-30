@@ -189,6 +189,10 @@ button, select, summary, label.pick { font: inherit; cursor: pointer; }
 .view-row button:first-child { flex: 1; text-align: left; }
 .refresh-set { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .refresh-set input { width: 64px; min-height: 28px; padding: 2px 6px; border: 1px solid #dde2ea; border-radius: 8px; }
+.part-sel { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.part-sel button { min-height: 28px; padding: 2px 8px; border-radius: 999px; background: #fff; border: 1px solid #dde2ea; }
+.part-sel button.is-on, .part-sel button[aria-pressed="true"] { background: #1d2533; color: #fff; border-color: #1d2533; }
+.sel-pop { position: absolute; right: 16px; top: 96px; z-index: 30; }
 #project-results { max-height: min(420px, 52vh); overflow: auto; }
 #dock-split { height: 10px; cursor: ns-resize; background: #d5dbe4; border-top: 1px solid #c5ccd6; flex: none; }
 #appearance:not([open]) { position: absolute; width: 1px; height: 1px; overflow: hidden; }
