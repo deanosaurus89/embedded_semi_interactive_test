@@ -20,7 +20,7 @@ page.on("response", (response) => {
 await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#project-search");
 const version = await page.locator("#app-version").innerText();
-if (!version.includes("Page 1.4.0") || !version.includes("Helper 1.4.0")) throw new Error(version);
+if (!version.includes("Page 1.4.1") || !version.includes("Helper 1.4.1")) throw new Error(version);
 
 await page.fill("#project-q", "cover");
 await page.click("#project-search");
@@ -213,7 +213,7 @@ if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing
   throw new Error(JSON.stringify(viewClean));
 }
 const header = await page.locator(".toolbar").innerText();
-if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.4\.0/.test(header)) {
+if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.4\.1/.test(header)) {
   throw new Error(header);
 }
 await page.screenshot({ path: "/opt/cursor/artifacts/v14-header.png" });
@@ -279,6 +279,80 @@ const snippet = await page.locator("#iframe-snippet").inputValue();
 if (!snippet.includes("view=line-a") || !snippet.includes("refresh=45")) throw new Error(snippet);
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-embed.png" });
 
+const quad = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+quad.setDefaultTimeout(60000);
+quad.on("pageerror", (error) => errors.push(String(error)));
+await quad.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
+await quad.fill("#project-q", "cover");
+await quad.click("#project-search");
+await quad.locator("#project-results button", { hasText: "Demo Cover Project 0" }).click();
+await quad.locator("#piece-results button", { hasText: "Four models" }).click();
+await quad.waitForFunction(() => {
+  const loaded = (document.body.dataset.loadedModel || "").split(",").filter(Boolean);
+  const boxes = [...document.querySelectorAll("#model-results input")];
+  return loaded.length === 4 && boxes.length === 4 && boxes.every((box) => box.checked);
+});
+await quad.screenshot({ path: "/opt/cursor/artifacts/v141-models.png" });
+await quad.click("#models-next");
+await quad.waitForSelector("#control-results input");
+const featureError = await quad.locator("#wizard-error").textContent();
+if ((featureError || "").trim()) throw new Error(featureError);
+await quad.click("#wizard-back");
+await quad.waitForSelector("#model-results input");
+const modelBoxes = quad.locator("#model-results input");
+for (let index = 1; index < 4; index += 1) await modelBoxes.nth(index).uncheck();
+await quad.click("#models-next");
+await quad.waitForSelector("#control-results input");
+const oneError = await quad.locator("#wizard-error").textContent();
+if ((oneError || "").trim()) throw new Error(oneError);
+await quad.click("#wizard-back");
+for (let index = 0; index < 4; index += 1) await modelBoxes.nth(index).check();
+await quad.click("#models-next");
+for (const box of await quad.locator("#control-results input").all()) await box.check();
+await quad.click("#controls-apply");
+await quad.waitForSelector("#assign-confirm", { state: "visible" });
+await quad.click("#type-seg [data-tool=Surface]");
+const brushCursor = await quad.evaluate(() => getComputedStyle(document.getElementById("view")).cursor);
+if (brushCursor === "crosshair") throw new Error(`brush cursor ${brushCursor}`);
+await quad.click("#type-seg [data-tool=Kreis]");
+const pointCursor = await quad.evaluate(() => getComputedStyle(document.getElementById("view")).cursor);
+if (pointCursor !== "crosshair") throw new Error(`point cursor ${pointCursor}`);
+await quad.click("#size-seg [data-size=L]");
+const sized = await quad.evaluate(() => {
+  const flag = document.querySelector("#flags .flag");
+  return { size: flag?.dataset.size || "", width: flag ? getComputedStyle(flag).width : "" };
+});
+if (sized.size !== "L") throw new Error(JSON.stringify(sized));
+await quad.screenshot({ path: "/opt/cursor/artifacts/v141-size.png" });
+await quad.evaluate(() => window.__probe.demoCircle("ctl-circle"));
+await quad.waitForFunction(() => window.__probe.geometryCount() === 1 && window.__probe.anchored() >= 1);
+await quad.click("#clear-features");
+await quad.waitForSelector("#clear-confirm", { state: "visible" });
+await quad.screenshot({ path: "/opt/cursor/artifacts/v141-clear.png" });
+await quad.click("#clear-confirm");
+await quad.waitForFunction(() => window.__probe.anchored() === 0 && window.__probe.geometryCount() === 0);
+await quad.click("#mode-view");
+await quad.waitForSelector("#save-view-main", { state: "visible" });
+await quad.click("#save-view-main");
+await quad.fill("#view-name", "quad-a");
+await quad.click("#view-save-ok");
+await quad.waitForFunction(() => (document.getElementById("view-embed")?.value || "").includes("view=quad-a"));
+await quad.keyboard.press("Escape");
+await quad.goto(`http://127.0.0.1:${port}/index.html?view=quad-a&probe=1`, { waitUntil: "domcontentloaded" });
+await quad.waitForFunction(() => (document.body.dataset.loadedModel || "").split(",").filter(Boolean).length === 4);
+await quad.screenshot({ path: "/opt/cursor/artifacts/v141-reload.png" });
+await quad.close();
+
+await page.request.post(`http://127.0.0.1:${port}/api/test/note?m=${encodeURIComponent("Loaded 50 of 120 parts: server page size")}`);
+await page.goto(`http://127.0.0.1:${port}/index.html?view=line-a&probe=1`, { waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => (document.getElementById("load-note")?.textContent || "").includes("Loaded 50 of 120"));
+await page.screenshot({ path: "/opt/cursor/artifacts/v141-load-note.png" });
+await page.request.post(`http://127.0.0.1:${port}/api/test/fail?m=${encodeURIComponent("HTTP 503")}`);
+await page.reload({ waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => /Data did not load: HTTP 503/.test(document.getElementById("load-note")?.textContent || ""));
+await page.screenshot({ path: "/opt/cursor/artifacts/v141-load-fail.png" });
+await page.request.post(`http://127.0.0.1:${port}/api/test/note?m=`);
+
 const banner = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 await banner.request.post(`http://127.0.0.1:${port}/api/test/version?v=1.1.0`);
 await banner.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: "domcontentloaded" });
@@ -288,5 +362,6 @@ await banner.close();
 
 await browser.close();
 await server.close();
-if (errors.length) throw new Error(errors.join("\n"));
+const unexpected = errors.filter((item) => !item.startsWith("503 "));
+if (unexpected.length) throw new Error(unexpected.join("\n"));
 console.log("e2e ok", { firstPage, hashes, selected });

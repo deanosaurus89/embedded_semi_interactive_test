@@ -13,5 +13,5 @@ for (const match of html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)) needed
 for (const match of app.matchAll(/from "\.\/([^"]+)"/g)) needed.add(`js/${match[1]}`);
 const missing = [...needed].filter((file) => !list.includes(`'${file}'`));
 if (missing.length) throw new Error(`Launcher kopiert nicht: ${missing.join(", ")}`);
-if (!cmd.includes("$Script:Version = '1.4.0'")) throw new Error("Version is not 1.4.0");
+if (!cmd.includes("$Script:Version = '1.4.1'")) throw new Error("Version is not 1.4.1");
 console.log("static-manifest ok", needed.size);

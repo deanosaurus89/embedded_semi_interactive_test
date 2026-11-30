@@ -20,7 +20,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Feature Viewer <small id="app-version">Page 1.4.0</small></div>
+        <div class="brand">Feature Viewer <small id="app-version">Page 1.4.1</small></div>
         <nav id="steps" class="steps" aria-label="Steps"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
@@ -150,6 +150,7 @@
           <div id="merkmal-chips" class="chips"></div>
           <button type="button" id="reconnect" hidden>Reconnect leader</button>
           <button type="button" id="appearance-open">Appearance</button>
+          <button type="button" id="clear-features">Clear all features</button>
           <button type="button" id="dock-collapse">Hide panel</button>
         </div>
         <div class="work">
@@ -375,6 +376,16 @@
       <div id="timeline-collapsed" class="showtl" hidden>
         <span id="collapsed-chip" class="chip">Last 20 parts</span>
         <button type="button" id="timeline-show" class="primary">▴ Show timeline</button>
+      </div>
+    </div>
+    <div id="clear-dialog" class="modal-back" hidden>
+      <div class="view-dialog" role="dialog" aria-labelledby="clear-title">
+        <h2 id="clear-title">Clear all features?</h2>
+        <p>This removes every geometry, point, brush area, annotation and leader so you can place them again.</p>
+        <div class="dialog-actions">
+          <button type="button" id="clear-cancel">Cancel</button>
+          <button type="button" id="clear-confirm" class="primary">Clear all</button>
+        </div>
       </div>
     </div>
     <div id="view-backdrop" class="modal-back" hidden>

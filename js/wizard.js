@@ -434,11 +434,17 @@ async function openControls() {
   if (!confirmHuge(selected)) throw new Error("Large model was not confirmed.");
   const params = new URLSearchParams();
   if (picked.template?.id) params.set("templateId", picked.template.id);
-  else params.set("pieceId", picked.piece.id);
+  if (picked.piece?.id) params.set("pieceId", picked.piece.id);
+  if (!params.get("templateId") && !params.get("pieceId")) throw new Error("Choose a template or a part first.");
   const controls = await api(`/api/controls?${params.toString()}`);
   picked.controls = Array.isArray(controls) ? controls : controls.items || [];
+  if (!picked.controls.length) throw new Error(controls?.warning || "No features were returned for this template.");
   renderControls(picked.controls);
   showPanel("controls");
+  if (controls?.warning) {
+    els.error.hidden = false;
+    els.error.textContent = controls.warning;
+  }
 }
 
 function renderControls(controls) {

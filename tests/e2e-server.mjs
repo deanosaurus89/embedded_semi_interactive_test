@@ -4,7 +4,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 export const port = Number(process.env.E2E_PORT || 4199);
-let helperVersion = "1.4.0";
+let helperVersion = "1.4.1";
 
 const projects = Array.from({ length: 13 }, (_, index) => [
   `proj-${index}`,
@@ -21,6 +21,7 @@ const models = {
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: quad(0),
   bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: quad(4),
   cccccccccccccccccccccccccccccccccccccccc: quad(8),
+  dddddddddddddddddddddddddddddddddddddddd: quad(12),
 };
 
 const controls = [
@@ -67,7 +68,9 @@ function liveDoc() {
   };
 }
 
-const views = [];
+const views = new Map();
+let liveNote = "";
+let liveFail = "";
 
 function send(res, code, body, type) {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
@@ -80,6 +83,15 @@ export function startE2EServer() {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname === "/api/test/version" && req.method === "POST") {
       helperVersion = url.searchParams.get("v") || "1.1.0";
+      return send(res, 200, { ok: true }, "application/json");
+    }
+    if (url.pathname === "/api/test/note" && req.method === "POST") {
+      liveNote = url.searchParams.get("m") || "";
+      liveFail = "";
+      return send(res, 200, { ok: true }, "application/json");
+    }
+    if (url.pathname === "/api/test/fail" && req.method === "POST") {
+      liveFail = url.searchParams.get("m") || "HTTP 503";
       return send(res, 200, { ok: true }, "application/json");
     }
     if (url.pathname === "/api/version") return send(res, 200, { name: "DL-Merkmal-Viewer", version: helperVersion }, "application/json");
@@ -109,6 +121,7 @@ export function startE2EServer() {
           { id: "part-b", name: "Part B" },
           { id: "part-c", name: "Part C" },
           { id: "part-multi", name: "Two models" },
+          { id: "part-quad", name: "Four models" },
         ],
       }, "application/json");
     }
@@ -123,6 +136,16 @@ export function startE2EServer() {
           ],
         }, "application/json");
       }
+      if (id === "part-quad") {
+        return send(res, 200, {
+          items: [
+            { name: "body.obj", hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", sizeBytes: 200 },
+            { name: "cover.obj", hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", sizeBytes: 220 },
+            { name: "pin.obj", hash: "cccccccccccccccccccccccccccccccccccccccc", sizeBytes: 180 },
+            { name: "plate.obj", hash: "dddddddddddddddddddddddddddddddddddddddd", sizeBytes: 210 },
+          ],
+        }, "application/json");
+      }
       const hash = id === "part-b"
         ? "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         : id === "part-c"
@@ -133,7 +156,12 @@ export function startE2EServer() {
     const model = url.pathname.match(/^\/api\/models\/([0-9a-f]+)$/);
     if (model) return send(res, 200, models[model[1]] || quad(0), "model/obj");
     if (url.pathname === "/api/controls") return send(res, 200, { items: controls }, "application/json");
-    if (url.pathname === "/api/live") return send(res, 200, liveDoc(), "application/json");
+    if (url.pathname === "/api/live") {
+      if (liveFail) return send(res, 503, { error: liveFail }, "application/json");
+      const doc = liveDoc();
+      if (liveNote) doc.loadNote = liveNote;
+      return send(res, 200, doc, "application/json");
+    }
     if (url.pathname === "/api/timeline") {
       return send(res, 200, {
         total: 4,
@@ -145,19 +173,24 @@ export function startE2EServer() {
         ],
       }, "application/json");
     }
-    if (url.pathname === "/api/views" && req.method === "GET") return send(res, 200, { items: views }, "application/json");
+    if (url.pathname === "/api/views" && req.method === "GET") {
+      return send(res, 200, { items: [...views.values()].map((doc) => ({ name: doc.name })) }, "application/json");
+    }
     if (url.pathname === "/api/views" && req.method === "POST") {
       let raw = "";
       req.on("data", (chunk) => { raw += chunk; });
       req.on("end", () => {
         const doc = JSON.parse(raw || "{}");
-        views.push({ name: doc.name });
+        views.set(doc.name, doc);
         send(res, 200, { ok: true }, "application/json");
       });
       return;
     }
     const named = url.pathname.match(/^\/api\/views\/([^/]+)$/);
-    if (named) return send(res, 200, { name: named[1], schemaVersion: 2 }, "application/json");
+    if (named) {
+      const saved = views.get(decodeURIComponent(named[1]));
+      return send(res, 200, saved || { name: named[1], schemaVersion: 2, models: [], controls: [], placements: {}, geometries: [] }, "application/json");
+    }
     const file = path.normalize(path.join(root, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
     if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       send(res, 404, "missing", "text/plain");

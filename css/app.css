@@ -202,6 +202,8 @@ button, select, summary, label.pick { font: inherit; cursor: pointer; }
 #snap-hover::after { top: 12px; left: 4px; width: 18px; height: 2px; }
 body.is-editing.is-picking #view,
 body.is-editing.is-picking #view:active { cursor: crosshair; }
+body.is-brushing #view,
+body.is-brushing #view:active { cursor: none; }
 #navcube {
   position: absolute;
   left: 12px;
@@ -418,9 +420,11 @@ body.is-editing .flag.is-unassigned::after {
 .spark .bar { fill: var(--series); }
 .spark .bar.oot { fill: var(--bad); }
 
-.flag[data-size="S"] { width: min(168px, 46cqw); }
-.flag[data-size="M"] { width: min(228px, 46cqw); }
-.flag[data-size="L"] { width: min(300px, 70cqw); }
+.flag[data-size="S"] { width: 132px; }
+.flag[data-size="M"] { width: 164px; }
+.flag[data-size="L"] { width: 188px; }
+#size-seg, #blk-label.dis #size-seg { pointer-events: auto; opacity: 1; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .flag[data-size="S"] .spark { height: 32px; }
 .flag[data-size="L"] .spark { height: 68px; }
 .flag[data-size="L"] .flag-ist .v { font-size: 20px; }

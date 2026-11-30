@@ -53,6 +53,7 @@ export function normalizeMeasurements(raw) {
     features,
     fetchedAt: raw.fetchedAt ? String(raw.fetchedAt) : "",
     stale: Boolean(raw.stale),
+    loadNote: raw.loadNote ? String(raw.loadNote) : "",
   };
 }
 
