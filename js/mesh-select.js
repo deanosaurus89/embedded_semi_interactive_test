@@ -91,7 +91,35 @@ export function buildMesh(positions, indices, tolerance = 1e-4) {
   }
   const vertices = [];
   for (let i = 0; i < source.length; i += 3) vertices.push([source[i], source[i + 1], source[i + 2]]);
-  return { faces, neighbors, edges, vertices, vertexNormals, positions: source, indices: index };
+  const featureEdges = [];
+  const limit = Math.cos((30 * Math.PI) / 180);
+  for (const [key, list] of edges) {
+    const [ia, ib] = key.split(",").map(Number);
+    const boundary = list.length < 2;
+    let sharp = boundary;
+    if (list.length === 2) {
+      const n0 = faces[list[0]].n;
+      const n1 = faces[list[1]].n;
+      const agree = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2];
+      sharp = agree < limit;
+    }
+    if (!sharp) continue;
+    featureEdges.push({ ia, ib, a: vertices[ia], b: vertices[ib] });
+  }
+  return { faces, neighbors, edges, featureEdges, vertices, vertexNormals, positions: source, indices: index };
+}
+
+export function nearestFeaturePoint(mesh, target) {
+  let best = null;
+  for (const edge of mesh?.featureEdges || []) {
+    const ab = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1], edge.b[2] - edge.a[2]];
+    const denom = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1;
+    const t = Math.min(1, Math.max(0, ((target[0] - edge.a[0]) * ab[0] + (target[1] - edge.a[1]) * ab[1] + (target[2] - edge.a[2]) * ab[2]) / denom));
+    const point = [edge.a[0] + ab[0] * t, edge.a[1] + ab[1] * t, edge.a[2] + ab[2] * t];
+    const distance = Math.hypot(point[0] - target[0], point[1] - target[1], point[2] - target[2]);
+    if (!best || distance < best.distance) best = { point, distance, edge };
+  }
+  return best;
 }
 
 function at(positions, index) {

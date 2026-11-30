@@ -20,7 +20,7 @@ page.on("response", (response) => {
 await page.goto(`http://127.0.0.1:${port}/index.html?probe=1`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector("#project-search");
 const version = await page.locator("#app-version").innerText();
-if (!version.includes("Page 1.5.0") || !version.includes("Helper 1.5.0")) throw new Error(version);
+if (!version.includes("Page 1.6.0") || !version.includes("Helper 1.6.0")) throw new Error(version);
 
 await page.fill("#project-q", "cover");
 await page.click("#project-search");
@@ -73,9 +73,11 @@ for (const box of await page.locator("#control-results input").all()) await box.
 await page.click("#controls-apply");
 await page.waitForSelector("#assign-confirm", { state: "visible" });
 const prepareCursor = await page.evaluate(() => getComputedStyle(document.getElementById("view")).cursor);
-if (prepareCursor !== "crosshair") throw new Error(`prepare cursor ${prepareCursor}`);
+if (prepareCursor !== "none") throw new Error(`prepare cursor ${prepareCursor}`);
 await page.click("#dock-collapse");
 await page.waitForSelector("#dock-restore", { state: "visible" });
+await page.waitForSelector("#finish-float", { state: "visible" });
+await page.screenshot({ path: "/opt/cursor/artifacts/v16-finish.png" });
 const hiddenPanel = await page.evaluate(() => getComputedStyle(document.getElementById("editor")).display);
 if (hiddenPanel !== "none") throw new Error(hiddenPanel);
 await page.screenshot({ path: "/opt/cursor/artifacts/v14-restore.png" });
@@ -174,9 +176,28 @@ for (const [selector, clicks, key, brush] of order) {
       view.dispatchEvent(new PointerEvent("pointerup", { ...down, buttons: 0, clientX: spot.x + 24, clientY: spot.y + 8 }));
     }, point);
     await page.waitForFunction(() => Number((document.getElementById("brush-count")?.textContent || "0").replace(/\D/g, "")) > 0);
+    const painted = await page.evaluate(() => window.__probe.triangleCount());
+    await page.evaluate(() => window.__probe.nudgeCamera());
+    const point2 = await hitPoint();
+    if (!point2) throw new Error("brush hit after rotate");
+    await page.evaluate((spot) => {
+      const view = document.getElementById("view");
+      const down = { bubbles: true, cancelable: true, clientX: spot.x, clientY: spot.y + 30, button: 0, buttons: 1, pointerId: 1, pointerType: "mouse" };
+      view.dispatchEvent(new PointerEvent("pointerdown", down));
+      view.dispatchEvent(new PointerEvent("pointermove", { ...down, clientX: spot.x + 16, clientY: spot.y + 36 }));
+      view.dispatchEvent(new PointerEvent("pointerup", { ...down, buttons: 0, clientX: spot.x + 16, clientY: spot.y + 36 }));
+    }, point2);
+    await page.waitForFunction((count) => window.__probe.triangleCount() >= count && window.__probe.lockedGeom() === false, painted);
     await page.screenshot({ path: "/opt/cursor/artifacts/v13-brush.png" });
   } else {
     await clickModel(clicks);
+    if (key === "ctl-circle") {
+      await page.click("#fit-cancel");
+      await page.waitForFunction(() => window.__probe.pickCount() === 0 && window.__probe.lockedGeom() === false);
+      await clickModel(clicks);
+      await page.waitForFunction(() => window.__probe.pickCount() === 3);
+      await page.screenshot({ path: "/opt/cursor/artifacts/v16-clear.png" });
+    }
   }
   await assertLeader(key);
   if (key === "ctl-circle") {
@@ -189,6 +210,14 @@ for (const [selector, clicks, key, brush] of order) {
   const warning = await page.locator("body").innerText();
   if (warning.includes("not on the geometry")) throw new Error("anchor warning before confirm");
   await page.click("#assign-confirm");
+  if (key === "ctl-circle") {
+    await page.locator("#merkmal-chips button").first().click();
+    await page.click("#redefine-geometry");
+    await page.waitForFunction(() => window.__probe.pickCount() === 0 && window.__probe.lockedGeom() === false);
+    await clickModel(3);
+    await page.screenshot({ path: "/opt/cursor/artifacts/v16-redefine.png" });
+    await page.click("#assign-confirm");
+  }
 }
 await page.screenshot({ path: "/opt/cursor/artifacts/v13-markers.png" });
 await page.click("#assign-confirm");
@@ -209,11 +238,11 @@ const viewClean = await page.evaluate(() => ({
   cursor: getComputedStyle(document.getElementById("view")).cursor,
   editing: document.body.classList.contains("is-editing"),
 }));
-if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing || viewClean.cursor === "crosshair" || viewClean.cursor === "grab" || viewClean.cursor === "grabbing") {
+if (!viewClean.brush || !viewClean.snap || !viewClean.toast || viewClean.editing || viewClean.cursor === "crosshair" || viewClean.cursor === "none" || viewClean.cursor === "grab" || viewClean.cursor === "grabbing") {
   throw new Error(JSON.stringify(viewClean));
 }
 const header = await page.locator(".toolbar").innerText();
-if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.5\.0/.test(header)) {
+if (!/Updated \d{2}:\d{2}/.test(header) || !/Last 20/.test(header) || !/Page 1\.6\.0/.test(header)) {
   throw new Error(header);
 }
 await page.screenshot({ path: "/opt/cursor/artifacts/v14-header.png" });
@@ -338,7 +367,7 @@ const brushCursor = await quad.evaluate(() => getComputedStyle(document.getEleme
 if (brushCursor === "crosshair") throw new Error(`brush cursor ${brushCursor}`);
 await quad.click("#type-seg [data-tool=Kreis]");
 const pointCursor = await quad.evaluate(() => getComputedStyle(document.getElementById("view")).cursor);
-if (pointCursor !== "crosshair") throw new Error(`point cursor ${pointCursor}`);
+if (pointCursor !== "none") throw new Error(`point cursor ${pointCursor}`);
 await quad.click("#size-seg [data-size=L]");
 const sized = await quad.evaluate(() => {
   const flag = document.querySelector("#flags .flag");
