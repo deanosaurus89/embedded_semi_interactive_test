@@ -74,7 +74,7 @@ export function renderBubbleTimeline(container, options){
       <button class="btn bt-reset" title="Show the whole range">Reset</button></span>
     </div>
     <div class="bt-main"><canvas></canvas><div class="bt-tip"></div></div>
-    <div class="bt-ovl"><span>Overview of the whole range (drag the frame to pan, drag beside it to choose a range)</span><span class="bt-hint">Wheel: zoom · Drag: pan · Shift+drag: zoom to a range · Click a circle: zoom in · Double-click: reset</span></div>
+    <div class="bt-ovl"><span>Overview of the whole range (drag the frame to pan, drag beside it to choose a range)</span><span class="bt-hint">Wheel: zoom · Drag: pan · Click a circle: select that part · Shift-click: range · Double-click: reset</span></div>
     <div class="bt-ov"><canvas></canvas></div>`;
   const $ = s => container.querySelector(s);
   const main = $('.bt-main'), cv = $('.bt-main canvas'), ov = $('.bt-ov canvas'), tip = $('.bt-tip');
@@ -221,6 +221,12 @@ export function renderBubbleTimeline(container, options){
       ctx.fillStyle='rgba(47,111,223,.12)'; ctx.fillRect(a,PADT,b-a,plotB-PADT); ctx.strokeStyle='#2f6fdf'; ctx.strokeRect(a+.5,PADT+.5,b-a,plotB-PADT);
       ctx.fillStyle='#2f6fdf'; ctx.font='11px Segoe UI,Arial'; ctx.textAlign='left'; ctx.fillText(fmt(Math.floor(t(a)))+' – '+fmt(Math.floor(t(b))),a+4,PADT+13); }
     drawOverview(); drawBar(R);
+    container.__hits = drawn.map((d) => ({
+      cx: d.cx,
+      cy: d.cy,
+      start: iso(Math.round(d.e.start)),
+      end: iso(Math.max(Math.round(d.e.start), Math.round(d.e.end) - 1)),
+    }));
   }
 
   function drawOverview(){
@@ -281,7 +287,7 @@ export function renderBubbleTimeline(container, options){
     else { const m=dt(e.start); head=MONL[m.getUTCMonth()]+' '+m.getUTCFullYear(); }
     return `<b>${fmtN(e.count)} ${e.count===1?'part':'parts'}</b> measured<br>${head}`+
       (S.series.length>1?`<br><span style="color:${d.s.color}">●</span> ${d.s.name}`:'')+
-      (level!=='day'?'<br><span class="m">Click to zoom into this range</span>':'');
+      '<br><span class="m">Click to select this part. Shift-click for a range.</span>';
   }
   function showTip(d){ tip.innerHTML=describe(d); tip.style.display='block';
     const tw=tip.offsetWidth, th=tip.offsetHeight; let lx=d.cx+d.r+8; if(lx+tw>W) lx=d.cx-d.r-8-tw;
@@ -290,7 +296,7 @@ export function renderBubbleTimeline(container, options){
   function hit(mx,my){ for(let k=drawn.length-1;k>=0;k--){ const d=drawn[k]; if((mx-d.cx)**2+(my-d.cy)**2<=(d.r+3)**2) return d; } return null; }
 
   // ---------- Interaktion Hauptansicht ----------
-  let drag=null, brush=null;
+  let drag=null, brush=null, lastPick=null;
   const pos = (ev,el) => { const r=el.getBoundingClientRect(); return [ev.clientX-r.left, ev.clientY-r.top]; };
   cv.addEventListener('wheel', ev=>{ ev.preventDefault(); const [mx]=pos(ev,cv); const tc=t(mx);
     const f=Math.exp(ev.deltaY*0.0015); const a=tc-(tc-view[0])*f, b=tc+(view[1]-tc)*f;
@@ -314,7 +320,18 @@ export function renderBubbleTimeline(container, options){
       if (b-a>6) setView(t(a),t(b)); else draw(); }
     if (drag){ const wasMoved=drag.moved; drag=null; main.classList.remove('panning');
       if(!wasMoved && ev.target===cv){ const [mx,my]=pos(ev,cv); const d=hit(mx,my);
-        if(d && level!=='day'){ const p=(d.e.end-d.e.start)*0.15; setView(d.e.start-p,d.e.end+p); } } }
+        if(d && o.onSelect){
+          const start = iso(Math.round(d.e.start));
+          const end = iso(Math.max(Math.round(d.e.start), Math.round(d.e.end) - 1));
+          if (ev.shiftKey && lastPick) {
+            const from = lastPick < start ? lastPick : start;
+            const to = lastPick > end ? lastPick : end;
+            o.onSelect(from, to);
+          } else {
+            lastPick = start;
+            o.onSelect(start, end);
+          }
+        } } }
     if (ovDrag){ if(ovDrag.mode==='brush'&&ovBrush){ const a=Math.min(ovBrush.x0,ovBrush.x1), b=Math.max(ovBrush.x0,ovBrush.x1);
         if(b-a>4) setView(ot(a),ot(b)); else { const c=ot(ovDrag.x0), s=view[1]-view[0]; setView(c-s/2,c+s/2); } }
       ovDrag=null; ovBrush=null; draw(); } });

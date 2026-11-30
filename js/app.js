@@ -27,7 +27,7 @@ import { bucketsFromPieces } from "./histogram.js";
 import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 import { brushFaces, surfaceAnchor } from "./brush.js";
 
-const PAGE_VERSION = "1.3.1";
+const PAGE_VERSION = "1.4.0";
 const HELPER_ORIGIN = "http://localhost:8765";
 
 function helperOrigin() {
@@ -288,6 +288,7 @@ let controls;
 let raycaster;
 let geometryRoot;
 let toastTimer = 0;
+let viewSavedThisOpen = false;
 let loopOn = false;
 let pointerDown = null;
 let handleDrag = null;
@@ -467,6 +468,8 @@ async function startAuthor(params) {
   } catch {
     /* interval stays at the default */
   }
+  const fromQuery = Number(params.get("refresh") || params.get("poll"));
+  if (Number.isFinite(fromQuery) && fromQuery >= 5) state.liveInterval = fromQuery;
   const viewName = params.get("view");
   if (viewName) {
     try {
@@ -506,7 +509,7 @@ async function applyAuthorSelection(selection) {
   const data = normalizeMeasurements({
     schemaVersion: 1,
     source: "live",
-    refreshSeconds: 60,
+    refreshSeconds: Number(state.liveInterval) >= 5 ? Number(state.liveInterval) : 60,
     part: { id: selection.project.id, name: selection.project.name, template: partTemplate },
     pieces: [],
     features: [],
@@ -583,7 +586,9 @@ function acceptData(data, info) {
     const draft = readDraft();
     const base = emptySetup();
     base.labelTemplate = clone(state.published?.labelTemplate || base.labelTemplate);
-    base.refreshSeconds = state.published?.refreshSeconds || base.refreshSeconds;
+    base.refreshSeconds = Number(state.liveInterval) >= 5
+      ? Number(state.liveInterval)
+      : (state.published?.refreshSeconds || base.refreshSeconds);
     base.camera = draft?.camera || null;
     state.saved = clone(draft || base);
     state.setup = clone(state.saved);
@@ -695,8 +700,7 @@ function bindUi() {
   document.getElementById("save-view-main")?.addEventListener("click", () => saveCurrentView().catch((error) => toast(error.message)));
   document.getElementById("iframe-save")?.addEventListener("click", () => {
     els.iframeDialog?.close();
-    if (els.viewDialog) els.viewDialog.hidden = false;
-    els.viewName?.focus();
+    openViewDialog();
   });
   document.getElementById("foot-seg")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-foot]");
@@ -754,10 +758,16 @@ function bindUi() {
   if (editor && savedHeight >= 160) editor.style.setProperty("--panel-h", `${savedHeight}px`);
   document.getElementById("dock-collapse")?.addEventListener("click", () => {
     if (!editor) return;
-    const collapsed = editor.dataset.collapsed === "1";
-    editor.dataset.collapsed = collapsed ? "" : "1";
-    editor.style.display = collapsed ? "" : "none";
-    document.getElementById("dock-collapse").textContent = collapsed ? "Hide panel" : "Show panel";
+    editor.dataset.collapsed = "1";
+    syncPanelChrome();
+    toast("Prepare panel hidden. Show prepare brings it back.");
+  });
+  document.getElementById("dock-restore")?.addEventListener("click", () => {
+    if (!editor) return;
+    editor.dataset.collapsed = "";
+    editor.hidden = false;
+    syncPanelChrome();
+    toast("Prepare panel restored.");
   });
   split?.addEventListener("pointerdown", (event) => {
     if (!editor) return;
@@ -864,10 +874,29 @@ function bindUi() {
   if (els.assignDone) els.assignDone.addEventListener("click", () => finishEdit());
   if (els.editorClose) els.editorClose.addEventListener("click", () => finishEdit());
   window.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !state.edit) return;
+    if (event.key !== "Escape") return;
+    const back = document.getElementById("view-backdrop");
+    if (back && !back.hidden) {
+      event.preventDefault();
+      closeViewDialog();
+      return;
+    }
+    if (els.iframeDialog?.open) {
+      els.iframeDialog.close();
+      toast("Embed code closed.");
+      return;
+    }
+    const appearance = document.getElementById("appearance");
+    if (appearance?.open) {
+      appearance.open = false;
+      toast("Appearance closed.");
+      return;
+    }
+    if (!state.edit) return;
     const tag = event.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     finishEdit();
+    toast("Prepare closed.");
   });
   els.charList.addEventListener("click", (event) => {
     const row = event.target.closest("[data-char]");
@@ -883,8 +912,20 @@ function bindUi() {
   els.geoAttach.addEventListener("change", () => setFootMode(els.geoAttach.value));
   if (els.footMode) els.footMode.addEventListener("change", () => setFootMode(els.footMode.value));
   if (els.colorPalette) buildPalette();
-  if (els.viewSave) els.viewSave.addEventListener("click", () => { if (els.viewDialog) els.viewDialog.hidden = false; });
-  if (els.viewOpen) els.viewOpen.addEventListener("click", () => { if (els.viewDialog) els.viewDialog.hidden = false; refreshViewList().catch((error) => toast(error.message)); });
+  if (els.viewSave) els.viewSave.addEventListener("click", () => openViewDialog());
+  if (els.viewOpen) els.viewOpen.addEventListener("click", () => openViewDialog());
+  document.getElementById("view-close")?.addEventListener("click", () => closeViewDialog());
+  document.getElementById("view-done")?.addEventListener("click", () => closeViewDialog());
+  document.getElementById("view-backdrop")?.addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeViewDialog();
+  });
+  els.iframeDialog?.addEventListener("click", (event) => {
+    if (event.target === els.iframeDialog) {
+      els.iframeDialog.close();
+      toast("Embed code closed.");
+    }
+  });
+  document.getElementById("refresh-live")?.addEventListener("change", (event) => setRefreshSeconds(event.target.value));
   if (els.viewSaveOk) els.viewSaveOk.addEventListener("click", () => saveNamedView().catch((error) => toast(error.message)));
   els.geoDelete.addEventListener("click", deleteSelectedGeometry);
   els.fitOk.addEventListener("click", confirmPreview);
@@ -901,11 +942,7 @@ function bindUi() {
   document.body.append(chartTip);
   els.templateForm.addEventListener("change", readTemplateForm);
   els.templateForm.addEventListener("input", readTemplateForm);
-  els.refreshSeconds.addEventListener("change", () => {
-    const value = Number(els.refreshSeconds.value);
-    if (Number.isFinite(value)) state.setup.refreshSeconds = Math.max(5, Math.min(3600, value));
-    source?.restart();
-  });
+  els.refreshSeconds.addEventListener("change", () => setRefreshSeconds(els.refreshSeconds.value));
   els.flags.addEventListener("pointerdown", onFlagPointerDown);
   els.leaders.addEventListener("pointerdown", onHandlePointerDown);
   els.view.addEventListener("pointerdown", onViewPointerDown);
@@ -1474,8 +1511,8 @@ function beginEdit() {
   state.viewLocked = false;
   syncViewLock();
   els.editor.hidden = false;
-  const splitBar = document.getElementById("dock-split");
-  if (splitBar) splitBar.hidden = false;
+  els.editor.dataset.collapsed = "";
+  syncPanelChrome();
   if (els.wizard) els.wizard.hidden = true;
   const keys = Object.keys(state.setup?.placements || {});
   if (!state.selectedId || !keys.includes(state.selectedId)) state.selectedId = keys[0] || null;
@@ -1497,7 +1534,7 @@ function endPickModes() {
   state.reconnect = false;
   state.editPoints = false;
   pointerDown = null;
-  document.body.classList.remove("is-editing");
+  document.body.classList.remove("is-editing", "is-picking");
   const brush = document.getElementById("brush-ring");
   if (brush) brush.hidden = true;
   const snap = document.getElementById("snap-hover");
@@ -1534,6 +1571,7 @@ function showViewMode() {
   }
   endPickModes();
   if (els.wizard) els.wizard.hidden = true;
+  syncPanelChrome();
   syncChrome();
   updateHint();
   updateLeaders();
@@ -1558,6 +1596,7 @@ function finishEdit() {
   syncViewLock();
   resetPicks();
   endPickModes();
+  syncPanelChrome();
   syncChrome();
   updateHint();
   updateLeaders();
@@ -1586,7 +1625,7 @@ function discardEdit() {
   state.selectedGeometryId = null;
   cameraIsSaved = Boolean(state.setup.camera);
   if (state.setup.camera) applyCamera(state.setup.camera);
-  document.body.classList.remove("is-editing");
+  document.body.classList.remove("is-editing", "is-picking");
   els.editor.hidden = true;
   state.viewLocked = true;
   state.reconnect = false;
@@ -1628,7 +1667,7 @@ function onResetClick() {
   state.draftPoints = [];
   state.selectedGeometryId = null;
   cameraIsSaved = Boolean(state.setup.camera);
-  document.body.classList.remove("is-editing");
+  document.body.classList.remove("is-editing", "is-picking");
   els.editor.hidden = true;
   state.viewLocked = true;
   state.reconnect = false;
@@ -3787,9 +3826,9 @@ function updateStand(data, stale) {
   els.standBadge.hidden = false;
   const when = data?.fetchedAt ? new Date(data.fetchedAt) : null;
   const label = when && !Number.isNaN(when.getTime())
-    ? when.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+    ? when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
     : "--:--";
-  els.standBadge.textContent = stale ? `As of: ${label} (stale)` : `As of: ${label}`;
+  els.standBadge.textContent = stale ? `Updated ${label} (stale)` : `Updated ${label}`;
   els.standBadge.classList.toggle("is-stale", Boolean(stale));
 }
 
@@ -3859,7 +3898,15 @@ function updateRangeNote() {
   if (!els.rangeNote) return;
   const count = state.filterCount === "all" ? "all" : String(state.filterCount || 20);
   const dates = state.filterFrom || state.filterTo ? `, ${state.filterFrom || "…"} to ${state.filterTo || "…"}` : "";
-  els.rangeNote.textContent = `Last ${count} parts${dates}`;
+  const text = `Last ${count} parts${dates}`;
+  els.rangeNote.textContent = text;
+  const headerRange = document.getElementById("header-range");
+  if (headerRange) {
+    headerRange.textContent = state.filterFrom || state.filterTo
+      ? `${state.filterFrom || "…"} – ${state.filterTo || "…"}`
+      : state.filterCount === "all" ? "All parts" : `Last ${count}`;
+    headerRange.title = text;
+  }
 }
 
 async function loadTimeline() {
@@ -3986,6 +4033,13 @@ function renderHistogram() {
       : `Selection: last ${state.filterCount || 20} parts${bounds.from ? ` · ${bounds.from} – ${bounds.to}` : ""} · ${chosen} parts`;
   if (els.rangeNote) els.rangeNote.textContent = label;
   if (els.collapsedChip) els.collapsedChip.textContent = label;
+  const headerRange = document.getElementById("header-range");
+  if (headerRange) {
+    headerRange.textContent = state.filterFrom && state.filterTo
+      ? `${state.filterFrom} – ${state.filterTo}`
+      : state.filterCount === "all" ? "All parts" : `Last ${state.filterCount || 20}`;
+    headerRange.title = label;
+  }
   if (els.timelineTotal) els.timelineTotal.textContent = `(${total})`;
   if (els.timelineSelected) els.timelineSelected.textContent = `(${chosen})`;
   if (els.statsTotal) els.statsTotal.textContent = String(total);
@@ -4011,6 +4065,10 @@ function renderHistogram() {
     highlight,
     height: visible.length > 1 ? 230 : 190,
     onApplyRange: (from, to) => applyFilter({ from, to, count: "all" }),
+    onSelect: (from, to) => {
+      applyFilter({ from, to, count: "all" });
+      toast(from === to ? `Selected ${from}` : `Selected ${from} to ${to}`);
+    },
   };
   if (!bubbleApi) bubbleApi = renderBubbleTimeline(els.bubbleMount, options);
   else bubbleApi.update({ ...options, keepView: Boolean(state.bubbleKeep) && state.timelineBasis !== "sel" });
@@ -4066,9 +4124,13 @@ function saveNamedView() {
     body: JSON.stringify(doc),
   }).then(async (response) => {
     if (!response.ok) throw new Error("View not saved");
-    toast(`View ${doc.name} saved`);
+    viewSavedThisOpen = true;
     state.session = { ...(state.session || {}), name: doc.name };
     state.dirty = false;
+    const embed = document.getElementById("view-embed");
+    if (embed) embed.value = embedSnippet(doc.name);
+    const back = document.getElementById("view-backdrop");
+    if (back) back.hidden = false;
     syncChrome();
     return refreshViewList();
   });
@@ -4160,7 +4222,7 @@ async function loadNamedView(name) {
   } else if (state.model) frameModel(state.model, null);
   state.viewLocked = true;
   state.edit = false;
-  document.body.classList.remove("is-editing");
+  document.body.classList.remove("is-editing", "is-picking");
   if (els.wizard) els.wizard.hidden = true;
   if (els.editor) els.editor.hidden = true;
   syncViewLock();
@@ -4231,17 +4293,15 @@ async function loadHashedModels(models, cachedOnly = false, onProgress) {
     try {
       response = await fetch(`/api/models/${encodeURIComponent(model.hash)}${suffix}`, { cache: "force-cache", signal: controller.signal });
     } catch (error) {
-      if (error?.name === "AbortError") throw new Error("Timed out while loading the model.");
-      throw error;
+      const message = error?.name === "AbortError" ? "Timed out" : "Could not load";
+      toast(`${model.name || model.hash}: ${message}.`);
+      continue;
     } finally {
       clearTimeout(timer);
     }
     if (!response.ok) {
-      if (cachedOnly) {
-        toast(`${model.name || model.hash} is not in the cache.`);
-        continue;
-      }
-      throw new Error(`${model.name || model.hash} is missing`);
+      toast(`${model.name || model.hash} could not be loaded.`);
+      continue;
     }
     const text = await readModelText(response, onProgress, model.name || model.hash);
     if (gen !== modelLoadGen) return;
@@ -4256,7 +4316,7 @@ async function loadHashedModels(models, cachedOnly = false, onProgress) {
   }
   if (gen !== modelLoadGen) return;
   indexLoadedModel(state.model);
-  document.body.dataset.loadedModel = wanted.map((model) => model.hash).join(",");
+  document.body.dataset.loadedModel = [...state.model.children].map((child) => child.userData.hash).filter(Boolean).join(",");
   if (!cachedOnly && state.model.children.length) {
     frameModel(state.model, null);
     cameraIsSaved = false;
@@ -4339,9 +4399,7 @@ function syncChrome() {
   }
   syncModes();
   renderSteps();
-  if (state.setup && els.refreshSeconds && document.activeElement !== els.refreshSeconds) {
-    els.refreshSeconds.value = String(state.setup.refreshSeconds || 60);
-  }
+  syncRefreshInputs();
 }
 
 function syncModes() {
@@ -4506,8 +4564,22 @@ function syncDock() {
   }
   if (els.blkFoot) els.blkFoot.classList.toggle("dis", !ready);
   if (els.blkLabel) els.blkLabel.classList.toggle("dis", !ready);
-  if (els.blkFoot) els.blkFoot.classList.toggle("ok", ready);
-  if (els.blkLabel) els.blkLabel.classList.toggle("ok", ready);
+  if (els.blkFoot) {
+    els.blkFoot.classList.toggle("ok", ready);
+    els.blkFoot.classList.toggle("act", ready);
+  }
+  if (els.blkLabel) {
+    els.blkLabel.classList.toggle("ok", ready);
+    els.blkLabel.classList.toggle("act", ready);
+  }
+  if (ready && els.blkLabel && state.focusAnnotation !== state.selectedId) {
+    state.focusAnnotation = state.selectedId;
+    els.blkLabel.scrollIntoView({ inline: "center", block: "nearest" });
+    setStatus("Geometry is ready. Set the annotation foot, then Confirm & next.");
+  }
+  if (!ready) state.focusAnnotation = "";
+  const picking = Boolean(state.edit) && !state.geometryLocked;
+  document.body.classList.toggle("is-picking", picking);
   const typeSeg = document.getElementById("type-seg");
   if (typeSeg) typeSeg.hidden = state.anchorMode !== "geometry";
   const triTools = document.getElementById("triangle-tools");
@@ -4742,15 +4814,71 @@ function updateAssignHeader() {
   syncDock();
 }
 
+function syncPanelChrome() {
+  const editor = document.getElementById("editor");
+  const restore = document.getElementById("dock-restore");
+  const split = document.getElementById("dock-split");
+  if (!editor) return;
+  const collapsed = !editor.hidden && editor.dataset.collapsed === "1";
+  editor.style.display = collapsed ? "none" : "";
+  if (restore) {
+    restore.hidden = !collapsed;
+    restore.textContent = "Show prepare";
+  }
+  if (split) split.hidden = editor.hidden || collapsed || !state.edit;
+  const hide = document.getElementById("dock-collapse");
+  if (hide) hide.textContent = collapsed ? "Panel hidden" : "Hide panel";
+}
+
+function setRefreshSeconds(value) {
+  const seconds = Math.max(5, Math.min(3600, Number(value) || 60));
+  state.liveInterval = seconds;
+  if (state.setup) state.setup.refreshSeconds = seconds;
+  syncRefreshInputs();
+  if (state.dataMode === "live") startLivePoll();
+  source?.restart();
+}
+
+function syncRefreshInputs() {
+  const value = String(Math.max(5, Number(state.liveInterval) || Number(state.setup?.refreshSeconds) || 60));
+  for (const input of [els.refreshSeconds, document.getElementById("refresh-live")]) {
+    if (input && document.activeElement !== input) input.value = value;
+  }
+}
+
 function embedSnippet(name) {
   const url = new URL(location.href);
   url.hash = "";
+  const seconds = Math.max(5, Number(state.liveInterval) || Number(state.setup?.refreshSeconds) || 60);
   if (name) {
     url.search = "";
     url.searchParams.set("view", name);
   }
+  url.searchParams.set("refresh", String(seconds));
   const src = url.href.replace(/"/g, "%22");
   return `<iframe src="${src}" width="100%" height="700" style="border:0" title="Feature Viewer"></iframe>`;
+}
+
+function openViewDialog() {
+  viewSavedThisOpen = false;
+  const back = document.getElementById("view-backdrop");
+  if (back) back.hidden = false;
+  if (els.viewName && state.session?.name && !els.viewName.value) els.viewName.value = state.session.name;
+  const embed = document.getElementById("view-embed");
+  if (embed) embed.value = state.session?.name ? embedSnippet(state.session.name) : "";
+  refreshViewList().catch((error) => toast(error.message));
+  els.viewName?.focus();
+}
+
+function closeViewDialog() {
+  const back = document.getElementById("view-backdrop");
+  if (back) back.hidden = true;
+  if (viewSavedThisOpen) {
+    viewSavedThisOpen = false;
+    toast("View saved");
+    return;
+  }
+  toast("Save closed");
 }
 
 function openIframeCode(name) {
@@ -4776,15 +4904,8 @@ async function saveCurrentView() {
   state.viewLocked = true;
   syncViewLock();
   if (els.editor) els.editor.hidden = true;
-  if (state.session?.name && els.viewName) {
-    els.viewName.value = state.session.name;
-    await saveNamedView();
-    return;
-  }
-  const appearance = document.getElementById("appearance");
-  if (appearance) appearance.open = true;
-  if (els.viewDialog) els.viewDialog.hidden = false;
-  els.viewName?.focus();
+  syncPanelChrome();
+  openViewDialog();
 }
 
 async function copyIframeSnippet() {
