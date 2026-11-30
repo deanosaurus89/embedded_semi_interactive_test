@@ -149,6 +149,28 @@ html, body { background: var(--bg); color: var(--ink); }
   border-radius: 8px;
 }
 .toolbar button:hover, .toolbar select:hover { background: #f4f7fb; }
+.modes button.on,
+.modes button[aria-pressed="true"],
+.modes button.on:hover,
+.modes button[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+#loading.is-error { background: rgba(255, 255, 255, 0.96); }
+#load-retry { margin-top: 8px; pointer-events: auto; }
+#iframe-dialog { border: 0; border-radius: 14px; padding: 18px; max-width: 640px; }
+#iframe-dialog textarea { width: 100%; font: 13px ui-monospace, Consolas, monospace; }
+.iframe-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.view-row { display: flex; gap: 6px; align-items: center; }
+.view-row button.iframe-for { flex: none; }
+.tl-panel { background: #fff; border-top: 1px solid var(--line); }
+.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+.tl-head h2 { margin: 0; font-size: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: #fff; color: var(--mute); border-radius: 0; min-height: 32px; }
+.seg button.on { background: var(--acc); color: #fff; }
+#timeline[hidden] { display: none; }
 
 #workspace {
   position: relative;
@@ -232,6 +254,7 @@ body.is-editing #view-lock { display: none; }
   right: 20px;
   top: 20px;
   bottom: 20px;
+  z-index: 8;
   width: min(420px, calc(100% - 40px));
   flex: none;
   z-index: 5;

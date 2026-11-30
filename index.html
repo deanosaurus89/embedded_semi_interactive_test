@@ -20,7 +20,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="brand">Merkmal-Viewer <small id="app-version">1.0.0</small></div>
+        <div class="brand">Merkmal-Viewer <small id="app-version">1.1.0</small></div>
         <nav id="steps" class="steps" aria-label="Schritte"></nav>
         <div class="head-meta">
           <span id="part-name" class="part-name"></span>
@@ -41,6 +41,7 @@
             <button type="button" id="import" title="Einrichtung importieren, nur dieser Rechner">Import</button>
             <input id="import-file" type="file" accept="application/json,.json" hidden />
             <button type="button" id="reset" title="Lokalen Entwurf löschen und die veröffentlichte Ansicht laden">Zurücksetzen</button>
+            <button type="button" id="iframe-code">iframe-Code</button>
             <button type="button" id="discard" hidden>Verwerfen</button>
           </div>
         </details>
@@ -70,6 +71,7 @@
           <div id="loading" role="status" aria-live="polite">
             <div class="spinner" aria-hidden="true"></div>
             <p id="loading-text">Modell wird geladen …</p>
+            <button type="button" id="load-retry" hidden>Erneut versuchen</button>
           </div>
         </div>
         <aside id="wizard" hidden>
@@ -303,19 +305,15 @@
           </label>
         </details>
       </aside>
-      <section id="timeline" hidden>
-        <div id="date-pop" class="datepop" hidden>
-          <label>Von <input id="pop-from" type="date" /></label>
-          <label>Bis <input id="pop-to" type="date" /></label>
-          <button type="button" id="pop-apply" class="primary">Übernehmen</button>
-        </div>
-        <div class="tlbar">
-          <b id="timeline-title">Gemessene Teile pro Monat</b>
-          <span id="range-note" class="chip">Letzte 25 Teile</span>
-          <span id="timeline-total" class="sr-only">0 Teile</span>
-          <div class="spacer"></div>
-          <span class="lbl">Schnellwahl:</span>
+      <section id="timeline" class="tl-panel" hidden>
+        <div class="tl-head">
+          <h2>Messungen im Zeitverlauf</h2>
+          <div class="seg" id="basis-seg">
+            <button type="button" id="basis-all" data-basis="all">Ganzes Projekt <small id="timeline-total">0</small></button>
+            <button type="button" id="basis-sel" data-basis="sel">Auswahl <small id="timeline-selected">0</small></button>
+          </div>
           <div class="presets filter-quick" role="group" aria-label="Schnellauswahl">
+            <span class="lbl">Auswahl:</span>
             <button type="button" data-count="10">Letzte 10</button>
             <button type="button" data-count="20">Letzte 20</button>
             <button type="button" data-count="25">Letzte 25</button>
@@ -323,24 +321,33 @@
             <button type="button" data-count="all">Alle</button>
             <button type="button" id="range-pop">Zeitraum …</button>
           </div>
+          <span id="range-note" class="chip">Letzte 25 Teile</span>
+          <button type="button" id="timeline-hide">Ausblenden ▴</button>
           <label class="filter sr-only">Letzte <input id="filter-count" type="number" min="1" max="5000" value="25" aria-label="Anzahl der letzten Teile" /> Teile</label>
           <label class="filter sr-only">Von <input id="filter-from" type="date" aria-label="Von Datum" /></label>
           <label class="filter sr-only">Bis <input id="filter-to" type="date" aria-label="Bis Datum" /></label>
-          <button type="button" id="timeline-hide">▾ Ausblenden</button>
         </div>
-        <div id="hist" class="hist">
-          <div id="timeline-bars" class="bars"></div>
-          <div id="hist-years"></div>
-          <div id="hist-sel" class="sel" hidden></div>
-          <div id="hist-axis" class="axis"></div>
+        <div id="date-pop" class="datepop" hidden>
+          <label>Von <input id="pop-from" type="date" /></label>
+          <label>Bis <input id="pop-to" type="date" /></label>
+          <button type="button" id="pop-apply" class="primary">Übernehmen</button>
         </div>
-        <p class="legend hist-legend">Balken anklicken = Monat wählen · über mehrere Balken ziehen = Zeitraum · Schnellwahl oben = zurück zu „Letzte X Teile“</p>
+        <div id="bubble-timeline"></div>
       </section>
       <div id="timeline-collapsed" class="showtl" hidden>
         <span id="collapsed-chip" class="chip">Letzte 25 Teile</span>
         <button type="button" id="timeline-show" class="primary">▴ Zeitraum-Übersicht einblenden</button>
       </div>
     </div>
+    <dialog id="iframe-dialog">
+      <h2>iframe-Code</h2>
+      <p id="iframe-hint">In DataLoop oder HDMS in das Embed-Feld des Widgets „Microsoft embedded object“ einfügen.</p>
+      <textarea id="iframe-snippet" readonly rows="4"></textarea>
+      <div class="iframe-actions">
+        <button type="button" id="iframe-copy">Kopieren</button>
+        <button type="button" id="iframe-close">Schliessen</button>
+      </div>
+    </dialog>
     <script type="module" src="js/app.js"></script>
   </body>
 </html>

@@ -6,7 +6,7 @@ exit /b
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [IO.Path]::GetTempPath() }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Script:Version = '1.0.0'
+$Script:Version = '1.1.0'
 $Script:AppDir = Join-Path $env:LOCALAPPDATA 'DL-Merkmal-Viewer'
 $Script:SettingsFile = Join-Path $Script:AppDir 'settings.json'
 $Script:CacheDir = Join-Path $Script:AppDir 'cache'
@@ -22,7 +22,7 @@ $Script:MockSizes = $null
 $Script:MockCalls = 0
 $Script:LastUrl = ''
 $Script:StaticFiles = @(
-  'index.html','css/app.css','js/app.js','js/wizard.js','js/anchors.js','js/views.js','js/labels.js','js/data-source.js','js/geometry.js','js/label-template.js','js/fit.js','js/mesh-select.js','js/tumble-controls.js','js/tumble.js','js/mw-vec.js','js/pointertap.js','js/viewsnap.js','js/viewcube.js','js/polyline.js','data/layout.json','data/example-measurements.json','models/milkyway.obj'
+  'index.html','css/app.css','css/v1.css','js/app.js','js/wizard.js','js/anchors.js','js/views.js','js/labels.js','js/data-source.js','js/geometry.js','js/label-template.js','js/fit.js','js/mesh-select.js','js/tumble-controls.js','js/tumble.js','js/mw-vec.js','js/pointertap.js','js/viewsnap.js','js/viewcube.js','js/polyline.js','js/histogram.js','js/bubble-timeline.js','data/layout.json','data/example-measurements.json','models/milkyway.obj'
 )
 
 function As-One($v) {
@@ -1105,7 +1105,9 @@ function Invoke-SelfTest {
   try { $ctx.Response.OutputStream.Close() } catch {}
   $body = $task.Result.Content.ReadAsStringAsync().Result
   $listener.Stop(); $listener.Close()
-  if ($body -notmatch '"version":"1.0.0"') { throw "Version falsch: $body" }
+  if ($body -notmatch '"version":"1.1.0"') { throw "Version falsch: $body" }
+  $listed = $Script:StaticFiles -join ','
+  if ($listed -notmatch 'js/histogram.js' -or $listed -notmatch 'js/bubble-timeline.js' -or $listed -notmatch 'css/v1.css') { throw 'Statische Dateien unvollstaendig' }
   $Script:MockJson = { param($Url) return '{"value":[{"creationDateUser":"2025-03-02T00:00:00Z"},{"creationDateUser":"2025-03-18T00:00:00Z"},{"creationDateUser":"2025-08-11T00:00:00Z"}]}' }
   $tl = Get-Timeline @{ project = 'proj-1'; template = 'tpl-1' }
   if ([int]$tl.total -ne 3) { throw 'Zeitstrahl zaehlt falsch' }

@@ -23,7 +23,8 @@ import { startWizard } from "./wizard.js";
 import { centerPoint, constrainToContour, distancePointToTriangle, footOnFeature, nearestFoot } from "./anchors.js";
 import { viewDocument } from "./views.js";
 import { controlLabel } from "./labels.js";
-import { aggregateBuckets, bucketsFromPieces, chipLabel, presetIndex, spanLabel } from "./histogram.js";
+import { bucketsFromPieces } from "./histogram.js";
+import { lastParts, renderBubbleTimeline } from "./bubble-timeline.js";
 
 // Anchors and geometries are stored in the original OBJ coordinate system.
 // The mesh is not moved, so a raycast hit can be saved as-is.
@@ -118,7 +119,16 @@ const els = {
   timeline: document.getElementById("timeline"),
   timelineBars: document.getElementById("timeline-bars"),
   timelineTotal: document.getElementById("timeline-total"),
-  timelineTitle: document.getElementById("timeline-title"),
+  bubbleMount: document.getElementById("bubble-timeline"),
+  basisAll: document.getElementById("basis-all"),
+  basisSel: document.getElementById("basis-sel"),
+  timelineSelected: document.getElementById("timeline-selected"),
+  loadRetry: document.getElementById("load-retry"),
+  iframeCode: document.getElementById("iframe-code"),
+  iframeDialog: document.getElementById("iframe-dialog"),
+  iframeSnippet: document.getElementById("iframe-snippet"),
+  iframeCopy: document.getElementById("iframe-copy"),
+  iframeClose: document.getElementById("iframe-close"),
   timelineHide: document.getElementById("timeline-hide"),
   timelineShow: document.getElementById("timeline-show"),
   timelineCollapsed: document.getElementById("timeline-collapsed"),
@@ -198,6 +208,7 @@ const state = {
   liveInterval: 60,
   wizardStep: "search",
   histCollapsed: false,
+  timelineBasis: "all",
   timelineBody: null,
   histDrag: null,
 };
@@ -248,6 +259,7 @@ async function main() {
   bindUi();
   restoreFilter();
   initViewer();
+  syncChrome();
 
   const params = new URLSearchParams(location.search);
   const helper = await detectHelper();
@@ -263,12 +275,21 @@ async function main() {
   const liveUrl = new URL("../data/live-measurements.json", import.meta.url);
   const modelUrl = await chooseModelUrl();
 
-  const [layout, model] = await Promise.all([
-    fetch(layoutUrl)
-      .then((response) => (response.ok ? response.json() : { placements: {} }))
-      .catch(() => ({ placements: {} })),
-    loadModel(modelUrl),
-  ]);
+  const layout = await fetch(layoutUrl)
+    .then((response) => (response.ok ? response.json() : { placements: {} }))
+    .catch(() => ({ placements: {} }));
+  let model = null;
+  state.modelFailed = false;
+  try {
+    model = await loadModel(modelUrl);
+  } catch (error) {
+    console.error(error);
+    state.modelFailed = true;
+    state.modelError = error?.message || UI.modelError;
+    showLoadFailure(state.modelError);
+    model = new THREE.Group();
+    scene.add(model);
+  }
 
   state.published = normalizeSetup(layout);
   const draft = readDraft();
@@ -281,8 +302,10 @@ async function main() {
   cameraIsSaved = Boolean(state.setup.camera);
   syncChrome();
   resizeRenderer();
-  if (state.setup.camera) applyCamera(state.setup.camera);
-  else frameModel(model, null);
+  if (!state.modelFailed) {
+    if (state.setup.camera) applyCamera(state.setup.camera);
+    else frameModel(model, null);
+  }
   rebuildGeometries();
 
   source = createDataSource({
@@ -318,7 +341,8 @@ async function main() {
     updateLeaders();
   });
   observer.observe(els.stage);
-  reveal();
+  if (state.modelFailed) showLoadFailure(state.modelError);
+  else reveal();
   startLoop();
 
   if (params.has("debug")) {
@@ -332,14 +356,18 @@ async function main() {
 }
 
 async function detectHelper() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
-    const response = await fetch("/api/version", { cache: "no-store" });
+    const response = await fetch("/api/version", { cache: "no-store", signal: controller.signal });
     if (!response.ok) return null;
     const body = await response.json();
     if (!body?.version) return null;
     return body;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -392,8 +420,17 @@ async function startAuthor(params) {
 
 async function applyAuthorSelection(selection) {
   els.loading.hidden = false;
+  els.loading.classList.remove("is-error");
+  if (els.loadRetry) els.loadRetry.hidden = true;
+  const spinner = els.loading?.querySelector(".spinner");
+  if (spinner) spinner.hidden = false;
   els.loadingText.textContent = "Modelle werden geladen …";
-  await loadHashedModels(selection.models, false);
+  try {
+    await loadHashedModels(selection.models, false);
+  } catch (error) {
+    showLoadFailure(error?.message || UI.modelError);
+    throw error;
+  }
   const partTemplate = selection.template?.id
     ? { id: selection.template.id, name: selection.template.name || "" }
     : { id: `piece:${selection.piece?.id || "teil"}`, name: selection.piece?.name || "" };
@@ -602,7 +639,18 @@ function bindUi() {
       if (els.datePop) els.datePop.hidden = true;
     });
   }
-  if (els.hist) bindHistogram();
+  document.getElementById("basis-seg")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-basis]");
+    if (!button) return;
+    state.timelineBasis = button.dataset.basis === "sel" ? "sel" : "all";
+    state.bubbleKeep = false;
+    saveHistPrefs();
+    renderHistogram();
+  });
+  if (els.iframeCode) els.iframeCode.addEventListener("click", () => openIframeCode(state.session?.name || ""));
+  if (els.iframeCopy) els.iframeCopy.addEventListener("click", () => copyIframeSnippet());
+  if (els.iframeClose) els.iframeClose.addEventListener("click", () => els.iframeDialog?.close());
+  if (els.loadRetry) els.loadRetry.addEventListener("click", () => location.reload());
   els.finish.addEventListener("click", () => finishEdit());
   els.discard.addEventListener("click", () => discardEdit());
   els.exportBtn.addEventListener("click", exportSetup);
@@ -819,43 +867,55 @@ function initViewer() {
   raycaster = new THREE.Raycaster();
 }
 
-function loadModel(url) {
-  const loader = new OBJLoader();
-  return new Promise((resolve, reject) => {
-    loader.load(
-      url,
-      (group) => {
-        let meshes = 0;
-        group.traverse((obj) => {
-          if (!obj.isMesh) return;
-          meshes += 1;
-          obj.material = new THREE.MeshStandardMaterial({
-            color: 0xb7bcc2,
-            metalness: 0.06,
-            roughness: 0.58,
-            side: THREE.FrontSide,
-          });
-        });
-        if (!meshes) {
-          fail(UI.emptyModel);
-          reject(new Error("no mesh"));
-          return;
-        }
-        scene.add(group);
-        resolve(group);
-      },
-      (event) => {
-        if (event.lengthComputable) {
-          els.loadingText.textContent = `${UI.loading} ${Math.round((event.loaded / event.total) * 100)} %`;
-        }
-      },
-      (error) => {
-        console.error(error);
-        fail(UI.modelError);
-        reject(error);
-      },
-    );
-  });
+function modelTimeoutMs() {
+  const fromQuery = Number(new URLSearchParams(location.search).get("modelTimeout"));
+  if (Number.isFinite(fromQuery) && fromQuery >= 1) return fromQuery * 1000;
+  return 45000;
+}
+
+async function loadModel(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), modelTimeoutMs());
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Modell nicht gefunden (${response.status})`);
+    const text = await readModelText(response, (info) => {
+      if (!info.total) return;
+      els.loadingText.textContent = `${UI.loading} ${Math.min(100, Math.round((info.got / info.total) * 100))} %`;
+    }, "Modell");
+    const group = new OBJLoader().parse(text);
+    let meshes = 0;
+    group.traverse((obj) => {
+      if (!obj.isMesh) return;
+      meshes += 1;
+      obj.material = new THREE.MeshStandardMaterial({
+        color: 0xb7bcc2,
+        metalness: 0.06,
+        roughness: 0.58,
+        side: THREE.FrontSide,
+      });
+    });
+    if (!meshes) throw new Error(UI.emptyModel);
+    scene.add(group);
+    return group;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("Zeitüberschreitung beim Laden des Modells.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function showLoadFailure(message) {
+  if (els.loading) {
+    els.loading.hidden = false;
+    els.loading.classList.add("is-error");
+  }
+  if (els.loadingText) els.loadingText.textContent = message;
+  const spinner = els.loading?.querySelector(".spinner");
+  if (spinner) spinner.hidden = true;
+  if (els.loadRetry) els.loadRetry.hidden = false;
+  syncChrome();
 }
 
 function resizeRenderer() {
@@ -3000,6 +3060,7 @@ function saveHistPrefs() {
   try {
     localStorage.setItem(`milkyway-hist-v1:${histScope()}`, JSON.stringify({
       collapsed: Boolean(state.histCollapsed),
+      basis: state.timelineBasis === "sel" ? "sel" : "all",
       count: state.filterCount,
       from: state.filterFrom,
       to: state.filterTo,
@@ -3015,6 +3076,7 @@ function restoreHistPrefs() {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     state.histCollapsed = Boolean(parsed.collapsed);
+    state.timelineBasis = parsed.basis === "sel" ? "sel" : "all";
     applyFilter({
       count: parsed.count ?? 25,
       from: parsed.from || "",
@@ -3041,23 +3103,62 @@ function viewingLayout() {
   return Boolean(state.data) && !state.edit && !(els.wizard && !els.wizard.hidden);
 }
 
+let bubbleApi = null;
+
+function selectionSeries(series) {
+  if (state.filterFrom && state.filterTo) {
+    const from = state.filterFrom;
+    const to = state.filterTo;
+    return series.map((item) => ({
+      ...item,
+      days: (item.days || []).filter((day) => day.date >= from && day.date <= to),
+    }));
+  }
+  if (state.filterCount === "all") return series;
+  return lastParts(series, Number(state.filterCount) || 25);
+}
+
+function seriesTotal(series) {
+  return series.reduce((sum, item) => sum + (item.days || []).reduce((inner, day) => inner + (Number(day.count) || 0), 0), 0);
+}
+
+function seriesBounds(series) {
+  let from = "";
+  let to = "";
+  for (const item of series) {
+    for (const day of item.days || []) {
+      if (!from || day.date < from) from = day.date;
+      if (!to || day.date > to) to = day.date;
+    }
+  }
+  return { from, to };
+}
+
+function deDay(value) {
+  if (!value || value.length < 10) return "";
+  return `${value.slice(8, 10)}.${value.slice(5, 7)}.${value.slice(0, 4)}`;
+}
+
 function renderHistogram() {
   const sourceBody = timelineSource();
-  const series = aggregateBuckets(sourceBody.buckets || []);
-  const total = Number(sourceBody.total) || series.total;
-  if (els.statsTotal) els.statsTotal.textContent = String(total);
-  if (els.statsSpan) els.statsSpan.textContent = spanLabel(series.bars);
-  if (els.timelineTotal) els.timelineTotal.textContent = `${total} Teile`;
-  const label = chipLabel({
-    grain: series.grain,
-    bars: series.bars,
-    from: state.filterFrom,
-    to: state.filterTo,
-    count: state.filterCount,
-  });
+  const full = normalizeSeries(sourceBody);
+  const selected = selectionSeries(full);
+  const total = Number(sourceBody.total) || seriesTotal(full);
+  const chosen = seriesTotal(selected);
+  const bounds = seriesBounds(selected);
+  const label = state.filterFrom && state.filterTo
+    ? `Auswahl: ${deDay(state.filterFrom)} – ${deDay(state.filterTo)} · ${chosen} Teile`
+    : state.filterCount === "all"
+      ? `Auswahl: Alle Teile · ${chosen} Teile`
+      : `Auswahl: Letzte ${state.filterCount || 25} Teile${bounds.from ? ` · ${deDay(bounds.from)} – ${deDay(bounds.to)}` : ""} · ${chosen} Teile`;
   if (els.rangeNote) els.rangeNote.textContent = label;
   if (els.collapsedChip) els.collapsedChip.textContent = label;
-  if (els.timelineTitle) els.timelineTitle.textContent = series.grain === "week" ? "Gemessene Teile pro Woche" : "Gemessene Teile pro Monat";
+  if (els.timelineTotal) els.timelineTotal.textContent = `(${total})`;
+  if (els.timelineSelected) els.timelineSelected.textContent = `(${chosen})`;
+  if (els.statsTotal) els.statsTotal.textContent = String(total);
+  if (els.statsSpan && bounds.from) els.statsSpan.textContent = `${deDay(bounds.from)} – ${deDay(bounds.to)}`;
+  if (els.basisAll) els.basisAll.classList.toggle("on", state.timelineBasis !== "sel");
+  if (els.basisSel) els.basisSel.classList.toggle("on", state.timelineBasis === "sel");
   const show = viewingLayout();
   if (els.stats) els.stats.hidden = !show;
   if (!show) {
@@ -3067,112 +3168,36 @@ function renderHistogram() {
   }
   if (els.timeline) els.timeline.hidden = state.histCollapsed;
   if (els.timelineCollapsed) els.timelineCollapsed.hidden = !state.histCollapsed;
-  if (!els.timelineBars || state.histCollapsed) return;
-  const max = Math.max(1, ...series.bars.map((bar) => bar.count));
-  const presetFrom = state.filterFrom ? -1 : presetIndex(series.bars, state.filterCount);
-  els.timelineBars.replaceChildren();
-  series.bars.forEach((bar, index) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.index = String(index);
-    button.dataset.start = bar.start;
-    button.dataset.end = bar.end;
-    button.title = `${bar.start}: ${bar.count}`;
-    button.style.height = `${Math.max(4, Math.round((bar.count / max) * 100))}%`;
-    const inRange = state.filterFrom
-      ? !(bar.end < state.filterFrom || bar.start > state.filterTo || !state.filterTo)
-      : index >= presetFrom;
-    button.classList.toggle("in", inRange);
-    if (bar.count === max || index % 6 === 0) {
-      const value = document.createElement("span");
-      value.className = "v";
-      value.textContent = String(bar.count);
-      button.append(value);
-    }
-    els.timelineBars.append(button);
-  });
-  if (els.histAxis) {
-    els.histAxis.replaceChildren();
-    for (const bar of series.bars) {
-      const tick = document.createElement("span");
-      const month = Number(bar.start.slice(5, 7));
-      tick.textContent = series.grain === "month" ? (month % 3 === 1 ? bar.label : "") : bar.label;
-      els.histAxis.append(tick);
-    }
-  }
-  if (els.histYears) {
-    els.histYears.replaceChildren();
-    let lastYear = 0;
-    series.bars.forEach((bar, index) => {
-      if (bar.year === lastYear) return;
-      lastYear = bar.year;
-      const mark = document.createElement("div");
-      mark.className = "yr";
-      mark.style.left = `calc(${(index / Math.max(series.bars.length, 1)) * 100}%)`;
-      mark.textContent = String(bar.year);
-      els.histYears.append(mark);
-    });
-  }
-  if (els.histSel) {
-    if (state.filterFrom && state.filterTo && series.bars.length) {
-      const indexes = series.bars.map((bar, index) => ({ bar, index })).filter(({ bar }) => !(bar.end < state.filterFrom || bar.start > state.filterTo));
-      if (indexes.length) {
-        const first = indexes[0].index;
-        const last = indexes[indexes.length - 1].index;
-        const count = series.bars.length;
-        els.histSel.hidden = false;
-        els.histSel.style.left = `calc(${(first / count) * 100}% - 2px)`;
-        els.histSel.style.width = `calc(${((last - first + 1) / count) * 100}% + 1px)`;
-      } else els.histSel.hidden = true;
-    } else els.histSel.hidden = true;
-  }
+  if (state.histCollapsed || !els.bubbleMount) return;
+  const visible = state.timelineBasis === "sel" ? selected : full;
+  const highlight = state.timelineBasis === "all" && bounds.from ? { from: bounds.from, to: bounds.to } : null;
+  const range = state.timelineBasis === "sel" && state.filterFrom && state.filterTo ? { from: state.filterFrom, to: state.filterTo } : null;
+  const options = {
+    series: visible,
+    range,
+    highlight,
+    height: visible.length > 1 ? 230 : 190,
+    onApplyRange: (from, to) => applyFilter({ from, to, count: "all" }),
+  };
+  if (!bubbleApi) bubbleApi = renderBubbleTimeline(els.bubbleMount, options);
+  else bubbleApi.update({ ...options, keepView: Boolean(state.bubbleKeep) && state.timelineBasis !== "sel" });
+  state.bubbleKeep = true;
   for (const button of els.filterQuick?.querySelectorAll("[data-count]") || []) {
     button.classList.toggle("is-on", !state.filterFrom && button.dataset.count === String(state.filterCount));
   }
 }
 
-function bindHistogram() {
-  let drag = null;
-  const barAt = (event) => {
-    const bars = [...els.timelineBars.querySelectorAll("button")];
-    if (!bars.length) return null;
-    const rect = els.hist.getBoundingClientRect();
-    const index = Math.max(0, Math.min(bars.length - 1, Math.floor(((event.clientX - rect.left) / Math.max(rect.width, 1)) * bars.length)));
-    return bars[index];
-  };
-  els.hist.addEventListener("pointerdown", (event) => {
-    const bar = barAt(event);
-    if (!bar) return;
-    drag = bar.dataset.index;
-    els.hist.setPointerCapture?.(event.pointerId);
-  });
-  els.hist.addEventListener("pointermove", (event) => {
-    if (drag == null) return;
-    const bar = barAt(event);
-    if (!bar) return;
-    const from = Math.min(Number(drag), Number(bar.dataset.index));
-    const to = Math.max(Number(drag), Number(bar.dataset.index));
-    for (const button of els.timelineBars.querySelectorAll("button")) {
-      const index = Number(button.dataset.index);
-      button.classList.toggle("in", index >= from && index <= to);
-    }
-  });
-  const commit = (event) => {
-    if (drag == null) return;
-    const bar = barAt(event) || els.timelineBars.querySelector(`[data-index="${drag}"]`);
-    const start = Math.min(Number(drag), Number(bar?.dataset.index || drag));
-    const end = Math.max(Number(drag), Number(bar?.dataset.index || drag));
-    drag = null;
-    const buttons = [...els.timelineBars.querySelectorAll("button")];
-    const first = buttons[start];
-    const last = buttons[end];
-    if (!first || !last) return;
-    let count = 0;
-    for (let index = start; index <= end; index += 1) count += Number(buttons[index]?.title?.split(": ").pop()) || 0;
-    applyFilter({ from: first.dataset.start, to: last.dataset.end, count: Math.max(count, 1) });
-  };
-  els.hist.addEventListener("pointerup", commit);
-  els.hist.addEventListener("pointercancel", () => { drag = null; });
+function normalizeSeries(body) {
+  const palette = ["#2f6fdf", "#e07b39", "#2aa198", "#7c3aed", "#db2777"];
+  if (Array.isArray(body?.series) && body.series.length) {
+    return body.series.map((item, index) => ({
+      name: item.name || `Projekt ${index + 1}`,
+      color: item.color || palette[index % palette.length],
+      days: item.days || item.buckets || [],
+    }));
+  }
+  const name = state.session?.projectName || state.data?.part?.name || "Projekt";
+  return [{ name, color: palette[0], days: body?.buckets || [] }];
 }
 
 function saveNamedView() {
@@ -3225,8 +3250,19 @@ async function refreshViewList() {
     button.type = "button";
     button.textContent = item.name;
     button.addEventListener("click", () => loadNamedView(item.name).catch((error) => toast(error.message)));
+    const code = document.createElement("button");
+    code.type = "button";
+    code.className = "iframe-for";
+    code.textContent = "iframe-Code";
+    code.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openIframeCode(item.name);
+    });
+    const row = document.createElement("div");
+    row.className = "view-row";
+    row.append(button, code);
     const li = document.createElement("li");
-    li.append(button);
+    li.append(row);
     els.viewList.append(li);
   }
 }
@@ -3245,7 +3281,11 @@ async function loadNamedView(name) {
     pieceName: view.pieceId ? (view.templateName || view.pieceId) : "",
   };
   state.loadedModels = view.models || [];
-  await loadHashedModels(state.loadedModels, true);
+  try {
+    await loadHashedModels(state.loadedModels, true);
+  } catch (error) {
+    showLoadFailure(error?.message || UI.modelError);
+  }
   if (Number(view.pollSeconds) >= 5) state.liveInterval = Number(view.pollSeconds);
   const template = view.templateId ? { id: view.templateId, name: view.templateName || "" } : { id: `piece:${view.pieceId || "teil"}`, name: view.pieceId || "" };
   const data = normalizeMeasurements({
@@ -3312,6 +3352,7 @@ async function readModelText(response, onProgress, name) {
     parts.push(chunk.value);
     got += chunk.value.byteLength;
     if (onProgress) onProgress({ name, got, total });
+    if (total && got >= total) break;
   }
   const buf = new Uint8Array(got);
   let offset = 0;
@@ -3349,7 +3390,17 @@ async function loadHashedModels(models, cachedOnly = false, onProgress) {
     if (gen !== modelLoadGen) return;
     if (have.has(model.hash)) continue;
     const suffix = cachedOnly ? "?cached=1" : "";
-    const response = await fetch(`/api/models/${encodeURIComponent(model.hash)}${suffix}`, { cache: "force-cache" });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), modelTimeoutMs());
+    let response;
+    try {
+      response = await fetch(`/api/models/${encodeURIComponent(model.hash)}${suffix}`, { cache: "force-cache", signal: controller.signal });
+    } catch (error) {
+      if (error?.name === "AbortError") throw new Error("Zeitüberschreitung beim Laden des Modells.");
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
     if (!response.ok) {
       if (cachedOnly) {
         toast(`${model.name || model.hash} ist nicht im Cache.`);
@@ -3767,6 +3818,36 @@ function updateAssignHeader() {
   syncDock();
 }
 
+function embedSnippet(name) {
+  const url = new URL(location.href);
+  url.hash = "";
+  if (name) {
+    url.search = "";
+    url.searchParams.set("view", name);
+  }
+  const src = url.href.replace(/"/g, "%22");
+  return `<iframe src="${src}" width="100%" height="700" style="border:0" title="Merkmal-Viewer"></iframe>`;
+}
+
+function openIframeCode(name) {
+  if (!els.iframeSnippet || !els.iframeDialog) return;
+  els.iframeSnippet.value = embedSnippet(name || "");
+  if (typeof els.iframeDialog.showModal === "function") els.iframeDialog.showModal();
+  else els.iframeDialog.hidden = false;
+}
+
+async function copyIframeSnippet() {
+  const text = els.iframeSnippet?.value || "";
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    els.iframeSnippet?.focus();
+    els.iframeSnippet?.select();
+    document.execCommand("copy");
+  }
+  toast("iframe-Code kopiert");
+}
+
 function toast(message) {
   els.toast.textContent = message;
   els.toast.hidden = false;
@@ -3777,10 +3858,7 @@ function toast(message) {
 }
 
 function fail(message) {
-  els.loading.hidden = false;
-  els.loadingText.textContent = message;
-  const spinner = els.loading.querySelector(".spinner");
-  if (spinner) spinner.hidden = true;
+  showLoadFailure(message);
   document.body.dataset.ready = "error";
   document.body.dataset.error = message;
 }
